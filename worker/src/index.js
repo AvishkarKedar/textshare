@@ -91,7 +91,7 @@ const DEFAULT_TTL = TTLS['10m']
 const MAX_FRAME = 256 * 1024
 const MAX_LOG_BYTES = 5 * 1024 * 1024
 const MAX_CONNS = 60
-// File-chunk quotas (match the VPS relay + client: 25MB files, 64KB chunks,
+// File-chunk quotas (match the client: 25MB files, 64KB chunks,
 // 400 chunks max per file, 32 files max per room). Without these, a single
 // authenticated room member could fill Durable Object storage indefinitely.
 const MAX_FILE_CHUNKS = 400
@@ -613,8 +613,8 @@ export class Room {
 
     if (meta.s && !owner) return json({ error: 'suspended' }, 423)
     // 426 = the room exists and auth passed; the client is expected to
-    // upgrade to WebSocket next. `ok: true` matches the VPS relay's body so
-    // tooling can assert either shape (client only checks the status).
+    // upgrade to WebSocket next. `ok: true` keeps the body shape that tooling
+    // asserts alongside the status (the client only checks the status).
     if (request.headers.get('Upgrade') !== 'websocket') return json({ ok: true, error: 'expected_websocket' }, 426)
 
     const cfg = await getConfig(this.env)

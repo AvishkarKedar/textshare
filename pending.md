@@ -3,8 +3,23 @@
 Shared task list for **Avishkar (owner)** and **the agent (Super Z)**.
 Anything done gets moved to the bottom "Completed" section (or deleted) — never silently.
 
-**Last updated:** 2026-10-15 (compiler features temporarily hidden — see the flag note below)
-**Live state at last check:** `code.avishkark.in` **back online** (owner restored DNS) · Worker relay healthy · 24h zero-peer room persistence **empirically verified** (`scripts/verify-room-ttl.mjs` → PASS)
+**Last updated:** 2026-11-27 (VPS relay decommissioned — the Cloudflare Worker is the sole relay)
+**Live state at last check:** `code.avishkarkedar.com` live (`code.avishkark.in` 301s there) · Worker relay healthy, protocol E2E 10/10 · VPS relay removed from the repo; the same-origin proxy refuses it (403)
+
+---
+
+## P0 (owner, dashboard — now CRITICAL): Workers Builds Deploy command must be `npx wrangler deploy`
+
+The VPS relay was decommissioned on 2026-11-27 and removed from the repo. The Cloudflare
+Worker `textshare-sync` is now the **only** relay, so its build pipeline must work.
+
+The current Workers Builds config runs `npx wrangler deploy upload`, which fails every build with
+`The entry-point file at "upload" was not found` (wrangler parses `upload` as the entry-point
+path). Fix in the dashboard: **Workers & Pages → textshare-sync → Settings → Build →
+Deploy command → `npx wrangler deploy`** (Root directory `worker`). The repo side is valid
+(`wrangler.toml` → `main = "src/index.js"`; `wrangler deploy --dry-run` clean on 4.165).
+Until this is fixed the live Worker keeps running the older (healthy) build and the pending
+Worker changes in P2 stay undeployed.
 
 ---
 
@@ -36,18 +51,21 @@ PAT provided in chat and used to push. > **SECURITY REMINDER:** the classic toke
 
 ---
 
-## P2 (owner, ~2 min): `npx wrangler deploy` in `worker/` — two source changes are staged
+## P2 (owner): Worker source changes waiting for the first successful Workers Builds deploy
 
-The Worker **source** in this repo has two small changes that are NOT live yet (the agent has
-no Cloudflare credentials in its sandbox — `wrangler whoami` = not authenticated):
+The Worker **source** in this repo has changes that are NOT live yet (the agent has no
+Cloudflare credentials in its sandbox — `wrangler whoami` = not authenticated). They ship with
+the same deploy as the P0 dashboard fix:
 
-1. `POST /run` now answers an honest `runner_moved` 503 (execution moved to `/api/run` on
-   Pages, which runs on wandbox.org). The old message pointed at the terminated VPS.
-2. The `426 expected_websocket` body now includes `ok: true` (VPS-relay symmetry, purely
-   cosmetic — the client checks only the status).
+1. `POST /run` answers an honest `runner_moved` 503 (execution moved to `/api/run` on Pages,
+   which runs on wandbox.org). The old message pointed at the terminated VPS.
+2. The `426 expected_websocket` body includes `ok: true` (purely cosmetic — the client checks
+   only the status).
+3. Ownerless-room promotion (M-21) and the wrangler 4.x toolchain bump.
 
-Both are deployed with one command: `cd worker && npx wrangler deploy`. Zero client impact
-if you skip it; the signaling Worker already in production is healthy either way.
+Manual alternative to Workers Builds: `cd worker && npx wrangler deploy` from a machine
+authenticated to the Cloudflare account. The signaling Worker already in production is healthy
+either way.
 
 ---
 

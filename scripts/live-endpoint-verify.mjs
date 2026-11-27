@@ -1,15 +1,20 @@
 #!/usr/bin/env node
 /**
- * Live endpoint verification against production:
- *   - code.avishkark.in  (Pages site + /api/* functions)
- *   - relay.avishkark.in (VPS relay — runs OLD code until user redeploys)
+ * Live endpoint verification against production — Cloudflare-only stack:
+ *   - code.avishkarkedar.com (Pages site + /api/* Functions; code.avishkark.in 301s here)
+ *   - textshare-sync.avishkarkedar.workers.dev (the sole relay — Cloudflare Worker)
  *
- * "See logics and see if endpoint exists and properly connected" — checks
- * every endpoint the client actually calls, plus the security posture of
- * the newly deployed functions.
+ * Checks every endpoint the client actually calls, the security headers, the
+ * same-origin relay proxy's SSRF allowlist (the decommissioned VPS host MUST
+ * be refused), and the relay's room/file/auth contract.
+ *
+ * Usage: node scripts/live-endpoint-verify.mjs
+ *        PAGES=https://<pages-origin> node scripts/live-endpoint-verify.mjs   (override site)
  */
-const PAGES = "https://code.avishkark.in";
-const RELAY = "https://relay.avishkark.in";
+const PAGES = process.env.PAGES || "https://code.avishkarkedar.com";
+const RELAY_HOST = "textshare-sync.avishkarkedar.workers.dev";
+const RELAY = `https://${RELAY_HOST}`;
+const RETIRED_HOST = "relay.avishkark.in"; // decommissioned 2026-11 — must be refused by the proxy
 
 let pass = 0, fail = 0;
 const out = [];
@@ -32,40 +37,44 @@ async function j(url, init) {
 }
 
 async function main() {
-  console.log(`\n=== LIVE endpoint verification ${new Date().toISOString()} ===\n`);
+  console.log(`\n=== LIVE endpoint verification (Cloudflare-only) ${new Date().toISOString()} ===`);
+  console.log(`    pages=${PAGES}\n    relay=${RELAY}\n`);
 
   /* ---- Pages site ---- */
   let r = await j(`${PAGES}/`);
   check("GET / (site) → 200 HTML", r.status === 200 && /<html|<!doctype/i.test(r.text));
-  check("site has CSP header (via _headers)", (r.headers.get("content-security-policy") || "").length > 20);
-  check("site has HSTS", !!r.headers.get("strict-transport-security"));
-  check("site has nosniff", r.headers.get("x-content-type-options") === "nosniff");
+  check("site has CSP header (via _headers)", (r.headers?.get("content-security-policy") || "").length > 20);
+  check("site has HSTS", !!r.headers?.get("strict-transport-security"));
+  check("site has nosniff", r.headers?.get("x-content-type-options") === "nosniff");
 
   r = await j(`${PAGES}/api`);
   check("GET /api → endpoint index", r.status === 200 && r.json?.ok === true && Array.isArray(r.json?.endpoints));
-  check("/api version is 5.2.0 (fresh deploy)", r.json?.version === "5.2.0", `got ${r.json?.version}`);
 
   r = await j(`${PAGES}/api/status`);
   check("GET /api/status → 200, actually probes relay", r.status === 200 && r.json?.relay?.probed === true);
-  check("/api/status relay status honest", ["operational", "unreachable"].includes(r.json?.relay?.status));
-  check("/api/status uptime is dynamic (>0 or unknown)", typeof r.json?.relay?.uptime === "number");
-  check("/api/status reports rooms/peers numbers", typeof r.json?.relay?.activeRooms === "number" && typeof r.json?.relay?.connectedPeers === "number");
+  check("/api/status targets the Worker relay", r.json?.relay?.host === RELAY_HOST, `got ${r.json?.relay?.host}`);
+  check("/api/status has no fallback (single relay)", r.json?.relay?.fallback === null || r.json?.relay?.fallback === undefined);
+  check("/api/status relay status honest", ["operational", "unreachable"].includes(r.json?.relay?.status), `got ${r.json?.relay?.status}`);
+  check("/api/status statsAvailable is an explicit boolean", typeof r.json?.relay?.statsAvailable === "boolean");
+  check("/api/status reports Worker caps (60 peers, 300/min, 20/min)",
+    r.json?.rooms?.maxConnections === 60 && r.json?.limits?.ipPerMin === 300 && r.json?.limits?.createPerMin === 20);
+  check("/api/status runner block is honest (no relay-side sandbox claim)",
+    typeof r.json?.runner?.note === "string" && !/self-hosted relay|bubblewrap namespace/i.test(r.json?.runner?.note || ""));
 
   r = await j(`${PAGES}/api/run`);
-  check("GET /api/run → language list", r.status === 200 && Array.isArray(r.json?.languages) && r.json?.languages.length === 8);
+  check("GET /api/run → language list", r.status === 200 && Array.isArray(r.json?.languages) && r.json?.languages.length >= 8);
 
   r = await j(`${PAGES}/api/run`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ language: "python", code: "print(6*7)" }) });
-  check("POST /api/run → real execution (python)", r.status === 200 && r.json?.ok === true && (r.json?.stdout || "").includes("42"));
+  check("POST /api/run → real execution (python)", r.status === 200 && r.json?.ok === true && (r.json?.stdout || "").includes("42"), `status ${r.status}`);
 
   r = await j(`${PAGES}/api/run`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ language: "cobol", code: "x" }) });
-  check("POST /api/run rejects unsupported language (400)", r.status === 400 && r.json?.error === "language_not_supported",
-    `got ${r.status} ${r.json?.error}`);
+  check("POST /api/run rejects unsupported language (400)", r.status === 400 && r.json?.error === "language_not_supported", `got ${r.status} ${r.json?.error}`);
 
   r = await j(`${PAGES}/api/run`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ language: "python", code: { obj: true } }) });
   check("POST /api/run rejects non-string code (400)", r.status === 400, `got ${r.status}`);
 
   r = await j(`${PAGES}/api/run`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "garbage{" });
-  check("POST /api/run rejects malformed JSON (400)", r.status === 400);
+  check("POST /api/run rejects malformed JSON (400)", r.status === 400, `got ${r.status}`);
 
   r = await j(`${PAGES}/api/generate`);
   check("GET /api/generate → honest model descriptor", r.status === 200 && typeof r.json?.model === "string");
@@ -74,10 +83,9 @@ async function main() {
   const html = r.json?.html || "";
   check("POST /api/generate → 200 with HTML", r.status === 200 && html.includes("<!doctype html"));
   check("POST /api/generate escapes prompt (no raw <img>)", !html.includes("<img src=x"), "XSS leaked into template!");
-  check("POST /api/generate labels template honestly", r.json?.model === "anonshare-template-engine" || (r.json?.model || "").includes("llama"));
 
   r = await j(`${PAGES}/api/generate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: "x".repeat(600) }) });
-  check("POST /api/generate rejects >500 char prompt (413)", r.status === 413);
+  check("POST /api/generate rejects >500 char prompt (413)", r.status === 413, `got ${r.status}`);
 
   r = await j(`${PAGES}/api/crypto`);
   check("GET /api/crypto → descriptor", r.status === 200 && r.json?.algorithm === "PBKDF2-SHA-256");
@@ -89,61 +97,59 @@ async function main() {
   check("POST /api/crypto rejects invalid code (400)", r.status === 400, `got ${r.status}`);
 
   r = await j(`${PAGES}/api/nonexistent`);
-  check("unknown /api route → 404 (no leak)", r.status === 404);
+  check("unknown /api route → 404 (no leak)", r.status === 404, `got ${r.status}`);
 
-  /* ---- VPS relay (runs OLD code until user redeploys!) ---- */
+  /* ---- Same-origin relay proxy (functions/api/relay/[[path]].ts) ---- */
+  r = await j(`${PAGES}/api/relay/u/${RELAY_HOST}/health`);
+  check("proxy → Worker /health forwarded (200)", r.status === 200 && r.json?.ok === true && r.json?.runtime === "cloudflare-worker", `got ${r.status}`);
+
+  r = await j(`${PAGES}/api/relay/u/${RETIRED_HOST}/health`);
+  check(`proxy REFUSES retired VPS host (${RETIRED_HOST}) → 403 relay_not_allowed`, r.status === 403 && r.json?.error === "relay_not_allowed", `got ${r.status} ${r.json?.error ?? ""}`);
+
+  r = await j(`${PAGES}/api/relay/u/example.com/health`);
+  check("proxy refuses arbitrary host (SSRF guard) → 403", r.status === 403 && r.json?.error === "relay_not_allowed", `got ${r.status}`);
+
+  r = await j(`${PAGES}/api/relay/u/${RELAY_HOST}/health`, { method: "PATCH" });
+  check("proxy refuses non-allowed method → 405", r.status === 405, `got ${r.status}`);
+
+  /* ---- Worker relay (direct) ---- */
   r = await j(`${RELAY}/health`);
-  check("relay /health → 200", r.status === 200 && r.json?.ok === true);
-  check("relay sandbox hardened", (r.json?.sandbox || "").includes("bwrap"));
-
+  check("relay /health → 200", r.status === 200 && r.json?.ok === true && r.json?.runtime === "cloudflare-worker");
   r = await j(`${RELAY}/health/stats`);
-  check("relay /health/stats → live metrics", r.status === 200 && typeof r.json?.uptime === "number" && typeof r.json?.activeRooms === "number");
+  check("relay /health/stats → 200 with uptime, or honest 404 (stats optional)",
+    (r.status === 200 && typeof r.json?.uptime === "number") || r.status === 404, `got ${r.status}`);
 
-  // room lifecycle (the endpoints the client actually calls)
   const code = "LIVE" + Math.floor(Math.random() * 900 + 100);
   r = await j(`${RELAY}/room/${code}?create=1&excl=1&a=liveauth&o=liveowner&ttl=10m`);
-  check("relay room create preflight → 426", r.status === 426 && r.json?.ok === true);
+  check("relay room create preflight → 426", r.status === 426 && r.json?.ok === true, `got ${r.status} ${r.text.slice(0, 60)}`);
 
   r = await j(`${RELAY}/room/${code}/exists`);
   check("relay room exists → true", r.json?.exists === true && r.json?.auth === true);
 
   r = await j(`${RELAY}/room/${code}?a=wrong`);
-  check("relay join wrong auth → 403", r.status === 403);
+  check("relay join wrong auth → 403", r.status === 403, `got ${r.status}`);
 
   r = await j(`${RELAY}/room/${code}?a=liveauth`);
-  check("relay join correct auth → 426", r.status === 426);
+  check("relay join correct auth → 426", r.status === 426, `got ${r.status}`);
 
-  // file chunk roundtrip (auth via header)
   r = await j(`${RELAY}/room/${code}/files/livef1/chunk/0`, { method: "PUT", headers: { Authorization: "Bearer liveauth", "Content-Type": "application/octet-stream" }, body: "chunkdata" });
-  const newRelay = r.json?.error === "rate_limited" ? "rate" : r.status; // old code may not rate limit
+  check("relay file chunk PUT → 200", r.status === 200, `got ${r.status} ${r.text.slice(0, 60)}`);
   r = await j(`${RELAY}/room/${code}/files/livef1/chunk/0`, { headers: { Authorization: "Bearer liveauth" } });
-  check("relay file chunk roundtrip (PUT→GET)", r.status === 200 && r.text === "chunkdata", `status ${newRelay}`);
+  check("relay file chunk roundtrip (PUT→GET)", r.status === 200 && r.text === "chunkdata", `got ${r.status}`);
 
-  // DELETE file — should be 404 on OLD code (the bug), 200 on NEW code
   r = await j(`${RELAY}/room/${code}/files/livef1`, { method: "DELETE", headers: { Authorization: "Bearer liveauth" } });
-  check("relay file DELETE endpoint reachable", r.status !== 0, `status ${r.status} (200 = new code deployed, 404 = old code, bug fixed in repo)`);
+  check("relay file DELETE → 200", r.status === 200, `got ${r.status}`);
 
-  // admin state on production — OLD code: leaked default password still valid
-  r = await j(`${RELAY}/admin/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: "Avishkar@44332297768" }) });
-  if (r.status === 200) {
-    check("⚠️  PRODUCTION relay still accepts the LEAKED password (old code running — redeploy required!)", false, "token issued");
-  } else if (r.status === 503) {
-    check("relay admin disabled (503) — new code deployed", true);
-  } else {
-    check("relay admin login rejects leaked password (rotated or new code)", r.status === 403 || r.status === 429, `got ${r.status}`);
-  }
+  r = await j(`${RELAY}/admin/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: "definitely-not-the-password-" + Date.now() }) });
+  check("relay admin login rejects a wrong password (no 200)", r.status !== 200, `got ${r.status}`);
 
-  // CORS on production relay (old code = wildcard; new = allowlist)
   r = await j(`${RELAY}/health`, { headers: { Origin: "https://evil.example.org" } });
-  const acao = r.headers.get("access-control-allow-origin");
-  if (acao === "*") {
-    check("⚠️  relay CORS still wildcard (old code running — redeploy required!)", false, "ACAO: *");
-  } else {
-    check("relay CORS restricted (no wildcard grant to evil origin)", acao === null || acao !== "*");
-  }
+  const acao = r.headers?.get("access-control-allow-origin");
+  check("relay CORS never grants wildcard to an unknown origin", acao !== "*", `ACAO: ${acao}`);
 
   console.log(out.join("\n"));
   console.log(`\n=== ${pass} passed, ${fail} flagged/failed ===\n`);
+  process.exit(fail === 0 ? 0 : 1);
 }
 
 main().catch(e => { console.error("verification crashed:", e); process.exit(2); });

@@ -22,24 +22,25 @@ interface StatusData {
   timestamp: string;
   relay: {
     host: string;
-    fallback: string;
+    fallback: string | null;
     status: string;
     probed: boolean;
     latencyMs: number;
     runtime: string;
     websocketPath: string;
+    statsAvailable?: boolean;
     uptime: number;
     uptimeHuman: string;
     activeRooms: number;
     connectedPeers: number;
     storedFileChunks: number;
-    sandbox: string;
+    sandbox?: string;
     memory: { rssMb?: number; heapUsedMb?: number } | null;
     runnerConcurrency: { activeRuns?: number; queuedRuns?: number; maxConcurrent?: number } | null;
   };
   crypto: { algorithm: string; iterations: number; cipher: string };
   rooms: { maxConnections: number; ttlOptions: string[]; activeNow: number };
-  runner: { languages: number; supported: string[]; sandbox: string; maxRamMb: number };
+  runner: { languages: number; supported: string[]; sandbox: string; maxRamMb?: number };
   limits: { ipPerMin: number; createPerMin: number; authAttemptsPerMin: number };
 }
 
@@ -128,15 +129,15 @@ export function StatusModal() {
                   <div className="anon-mono mb-2 text-[10px] uppercase tracking-wider anon-dim">live relay metrics (probed now)</div>
                   <div className={`grid gap-3 ${COMPILER_ENABLED ? "grid-cols-4" : "grid-cols-3"}`}>
                     <div>
-                      <div className="anon-mono text-lg anon-fg">{data.relay.activeRooms}</div>
+                      <div className="anon-mono text-lg anon-fg">{data.relay.statsAvailable === false ? "n/a" : data.relay.activeRooms}</div>
                       <div className="anon-mono text-[10px] anon-dim">active rooms</div>
                     </div>
                     <div>
-                      <div className="anon-mono text-lg anon-fg">{data.relay.connectedPeers}</div>
+                      <div className="anon-mono text-lg anon-fg">{data.relay.statsAvailable === false ? "n/a" : data.relay.connectedPeers}</div>
                       <div className="anon-mono text-[10px] anon-dim">peers online</div>
                     </div>
                     <div>
-                      <div className="anon-mono text-lg anon-fg">{data.relay.storedFileChunks}</div>
+                      <div className="anon-mono text-lg anon-fg">{data.relay.statsAvailable === false ? "n/a" : data.relay.storedFileChunks}</div>
                       <div className="anon-mono text-[10px] anon-dim">file chunks</div>
                     </div>
                     {COMPILER_ENABLED && (

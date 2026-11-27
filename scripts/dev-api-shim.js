@@ -3,9 +3,9 @@
 import http from "node:http";
 
 const PORT = 8788;
-// Default relay is the LOCAL relay (node relay/server.js on :8787), which
-// mirrors the production relay contract and executes code locally. Override
-// with RELAY_URL to point /run at another runner.
+// /run forwards to RELAY_URL — a /run-capable endpoint you run yourself (the
+// repo no longer ships a local runner; production executes on wandbox.org via
+// functions/api/run.ts). Unset, /run reports relay_unreachable honestly.
 const RELAY_HOST = process.env.RELAY_URL || "http://127.0.0.1:8787";
 
 const server = http.createServer(async (req, res) => {
@@ -95,8 +95,7 @@ const server = http.createServer(async (req, res) => {
     const allowed =
       host === "localhost:8787" ||
       host === "127.0.0.1:8787" ||
-      host === "textshare-sync.avishkarkedar.workers.dev" ||
-      host === "relay.avishkark.in";
+      host === "textshare-sync.avishkarkedar.workers.dev";
     if (!host || !path.startsWith("/") || !allowed) {
       res.writeHead(403, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: false, error: "relay_not_allowed" }));

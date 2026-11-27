@@ -1,6 +1,6 @@
 /**
  * anonshare relay client — speaks the production binary WebSocket protocol
- * (textshare-sync.avishkarkedar.workers.dev / relay.avishkark.in).
+ * (textshare-sync.avishkarkedar.workers.dev — the sole production relay).
  *
  * Wire protocol (first byte = frame type, rest = payload):
  *   T_UPDATE  0  document delta  (persisted & rebroadcast, AES-GCM sealed)
@@ -43,20 +43,22 @@ export const SALT_AUTH = "textshare-auth";
 export const TTLS = ["10m", "1h", "24h"] as const;
 
 /*
- * Relay topology (updated 2026-10): the Oracle VPS that served
- * relay.avishkark.in was terminated, so the Cloudflare Worker relay is now
- * the PRIMARY — rooms connect without a failover delay. The old VPS host is
- * kept as the fallback: if it is ever redeployed (or a new relay is bound to
- * that name) clients will simply keep working either way.
+ * Relay topology (updated 2026-11-27): Cloudflare-only. The Oracle VPS relay
+ * (relay.avishkark.in) was decommissioned, so the Cloudflare Worker relay is
+ * the sole signaling relay. FALLBACK_RELAY is intentionally empty: with no
+ * second relay, relayCandidates() returns just the home relay and the client
+ * never burns a failover hop on a dead host. If a second relay is ever added,
+ * set FALLBACK_RELAY to its host — the candidate walk in RelayClient and the
+ * self-heal paths pick it up again with no other changes.
  */
 export const DEFAULT_RELAY = "textshare-sync.avishkarkedar.workers.dev";
-export const FALLBACK_RELAY = "relay.avishkark.in";
+export const FALLBACK_RELAY: string = "";
 
 /**
  * Ordered relay candidates for this environment: the home relay first, then
- * the backup. Deduplicated; a custom ?relay= override stays first so
- * failover still has somewhere to go. Used by create/join and by the live
- * reconnect loop in RelayClient.
+ * FALLBACK_RELAY when one is configured (empty today — Cloudflare-only, so
+ * this is a single-entry list). Deduplicated; a custom ?relay= override stays
+ * first. Used by create/join and by the live reconnect loop in RelayClient.
  */
 export function relayCandidates(home?: string): string[] {
   const first = home || relayHost();
@@ -667,16 +669,17 @@ export class RelayClient {
   }
 }
 
-/** Resolve the relay host for the current environment. */
+/**
+ * Resolve the relay host for the current environment. Development uses the
+ * same production Worker as the deployed site (the repo no longer ships a
+ * local relay); pass `?relay=localhost:8787` to target one you run yourself.
+ */
 export function relayHost(override?: string): string {
   if (override) return override;
   if (typeof window !== "undefined") {
     const qs = new URLSearchParams(window.location.search);
     const custom = qs.get("relay");
     if (custom) return custom;
-    if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
-      return "localhost:8787";
-    }
   }
   if (process.env.NEXT_PUBLIC_RELAY_HOST) return process.env.NEXT_PUBLIC_RELAY_HOST;
   return DEFAULT_RELAY;

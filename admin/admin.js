@@ -14,7 +14,14 @@
   const $ = id => document.getElementById(id)
   const loginS = $('login'), dashS = $('dash')
 
-  let relayUrl = localStorage.getItem(LS_URL) || 'https://relay.avishkark.in'
+  let relayUrl = localStorage.getItem(LS_URL) || 'https://textshare-sync.avishkarkedar.workers.dev'
+  // The VPS relay (relay.avishkark.in) was decommissioned 2026-11. A browser
+  // that last used it still has it saved; migrate to the Worker instead of
+  // showing a dead "custom" URL that fails on login.
+  if (/relay\.avishkark\.in/i.test(relayUrl)) {
+    relayUrl = 'https://textshare-sync.avishkarkedar.workers.dev'
+    localStorage.setItem(LS_URL, relayUrl)
+  }
   let token = localStorage.getItem(LS_TOKEN) || ''
   let tokenExp = Number(localStorage.getItem(LS_EXP) || 0)
 
@@ -32,11 +39,11 @@
 
   const relaySel = $('relaySelect')
   const customIn = $('customRelayUrl')
-  // Known relays = the dropdown's non-custom options (primary VPS + backup
-  // Worker). Used for automatic failover when the selected relay is down.
+  // Known relays = the dropdown's non-custom options (the Cloudflare Worker).
+  // Used for automatic failover if a second relay is ever added to the list.
   const KNOWN_RELAYS = relaySel
     ? Array.from(relaySel.options).map(o => o.value).filter(v => v && v !== 'custom')
-    : ['https://relay.avishkark.in']
+    : ['https://textshare-sync.avishkarkedar.workers.dev']
 
   function setRelay(url) {
     relayUrl = url
@@ -72,7 +79,7 @@
   }
 
   if (relaySel) {
-    if (relayUrl === 'https://relay.avishkark.in' || relayUrl === 'https://textshare-sync.avishkarkedar.workers.dev') {
+    if (KNOWN_RELAYS.includes(relayUrl)) {
       relaySel.value = relayUrl
     } else if (relayUrl) {
       relaySel.value = 'custom'

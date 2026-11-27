@@ -2,9 +2,9 @@
 
 > **Specification Standard:** Master Systems Engineering Architecture Blueprint  
 > **Document Version:** 5.3.0-EXTENDED  
-> **Target Environment:** Next.js 16 (Static Export) · Cloudflare Pages · Cloudflare Functions · Oracle VPS Relay · WebRTC Mesh  
-> **Production URL:** [https://code.avishkark.in](https://code.avishkark.in)  
-> **Relay Server:** [https://relay.avishkark.in](https://relay.avishkark.in)  
+> **Target Environment:** Next.js 16 (Static Export) · Cloudflare Pages · Cloudflare Functions · Cloudflare Worker Relay (Durable Objects) · WebRTC Mesh  
+> **Production URL:** [https://code.avishkarkedar.com](https://code.avishkarkedar.com)  
+> **Relay Server:** [https://textshare-sync.avishkarkedar.workers.dev](https://textshare-sync.avishkarkedar.workers.dev)  
 
 ---
 
@@ -33,11 +33,9 @@ flowchart TB
         GenAPIEndpoint["/api/generate (Generative UI Template Fallbacks)"]
     end
 
-    subgraph RelayVPSHost ["Dedicated Oracle VPS Relay (relay.avishkark.in)"]
-        WSServerEngine["WebSocket Binary Server (Node.js / ws)"]
-        SocketIOServerEngine["Socket.io Mini-Service Engine (:3003)"]
-        BubblewrapSandbox["Bubblewrap Linux Isolation Sandbox (gcc, python, node)"]
-        SnapshotCompactor["In-Memory Snapshot Compaction & TTL Engine"]
+    subgraph RelayWorker ["Cloudflare Worker Relay (textshare-sync.avishkarkedar.workers.dev)"]
+        WSServerEngine["WebSocket Binary Server (Durable Objects: Room, Limiter, Registry)"]
+        SnapshotCompactor["Persisted Room Log, Snapshot Compaction & TTL Engine"]
     end
 
     subgraph PeerToPeerMesh ["Direct Peer-to-Peer WebRTC Audio Mesh"]
@@ -54,11 +52,11 @@ flowchart TB
 
     ClientLayer <-->|HTTP/3 Fetch (Static HTML, Chunks)| EdgeCDN
     ClientLayer <-->|JSON POST Requests| EdgeFunctions
-    EdgeFunctions <-->|Proxy Code Execution| BubblewrapSandbox
+    EdgeFunctions <-->|Proxy Code Execution (never on the relay)| Wandbox["Wandbox public sandbox (wandbox.org)"]
 
     YjsCRDTEngine <-->|Encrypted Binary Frames (WSS)| WSServerEngine
-    UI <-->|Presence, Chat, Cursor Events| SocketIOServerEngine
-    WebRTCEngine <-->|SDP Offer/Answer & ICE Signaling| SocketIOServerEngine
+    UI <-->|Presence, Chat, Cursor Events (sealed)| WSServerEngine
+    WebRTCEngine <-->|SDP Offer/Answer & ICE Signaling (T_P2P)| WSServerEngine
     WSServerEngine <--> SnapshotCompactor
 
     WebRTCEngine <===>|Direct DTLS-SRTP P2P Audio| PeerA
@@ -119,25 +117,22 @@ Because `output: "export"` disables Node.js server routes in Next.js, all dynami
 sequenceDiagram
     participant Browser as Client Browser
     participant PagesFunc as Cloudflare Pages Function (/api/run)
-    participant VPS as Oracle VPS Relay (relay.avishkark.in)
-    participant Bwrap as Bubblewrap Linux Sandbox
+    participant Wandbox as Wandbox public sandbox (wandbox.org)
 
     Browser->>PagesFunc: POST /api/run { language: "python", code: "print('hello')", stdin: "" }
-    PagesFunc->>PagesFunc: Validate payload schema & length (< 64KB)
-    PagesFunc->>VPS: POST https://relay.avishkark.in/run (Bearer token)
-    VPS->>Bwrap: bwrap --unshare-all --tmpfs /tmp python3 -u main.py
-    Bwrap-->>VPS: stdout: "hello\n", exitCode: 0, duration: 42ms
-    VPS-->>PagesFunc: JSON Response
-    PagesFunc-->>Browser: JSON { stdout: "hello\n", exitCode: 0, durationMs: 42 }
+    PagesFunc->>PagesFunc: Validate language, payload size, per-IP rate limit
+    PagesFunc->>Wandbox: POST https://wandbox.org/api/compile.json
+    Wandbox-->>PagesFunc: JSON { program_message, status, ... }
+    PagesFunc-->>Browser: JSON { stdout: "hello\n", exitCode: 0, durationMs }
 ```
 
 > **Client-Side vs Remote Sandbox Routing:**
-> - **Native Languages (Python, C, C++, Java, Node.js, Go, Rust, Bash)**: Proxied via `/api/run` to the hardened bubblewrap sandbox on Oracle VPS with sanitized standard input (CRLF $\rightarrow$ LF, auto-terminating newline).
+> - **Native Languages (Python, C, C++, Java, Node.js, Go, Rust, Bash)**: Proxied via `/api/run` to the public Wandbox sandbox (wandbox.org). No user code ever runs on the relay. Code sent to a runner is not end-to-end encrypted.
 > - **Web Languages (HTML, SVG, Markdown)**: Rendered immediately on the client inside a sandboxed `<iframe>` with automatic linked CSS/JS project tab inlining, zero network latency, and live console stream capture.
 
 ---
 
-### 2.4 Binary Relay Protocol & Frame Specifications ([`relay/server.js`](./relay/server.js))
+### 2.4 Binary Relay Protocol & Frame Specifications ([`worker/src/index.js`](./worker/src/index.js))
 
 The relay server communicates with clients over binary WebSocket connections utilizing 1-byte opcode headers followed by payload bytes:
 

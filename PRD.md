@@ -15,7 +15,7 @@
 ### 1.1 Executive Summary
 **anonshare** is an ultra-fast, zero-knowledge, end-to-end encrypted (E2EE) collaborative scratchpad and pair-programming IDE designed for developers, technical interviewers, educators, and security researchers. Users create or join a collaborative workspace in under a second using a 6-character room code. 
 
-All communications—multi-file source code, terminal input/output, cursor awareness, and binary attachments—are encrypted directly in the client browser using WebCrypto AES-GCM before leaving the machine. The server infrastructure (Cloudflare Pages, Cloudflare Functions, Oracle VPS Relay) operates as a zero-knowledge transport broker, forwarding opaque ciphertext frames without possessing the keys to decrypt or inspect room content. When all participants exit or the room reaches its Time-To-Live (TTL) expiration, all room state is permanently purged from memory and storage.
+All communications—multi-file source code, terminal input/output, cursor awareness, and binary attachments—are encrypted directly in the client browser using WebCrypto AES-GCM before leaving the machine. The server infrastructure (Cloudflare Pages, Cloudflare Functions, Cloudflare Worker Relay) operates as a zero-knowledge transport broker, forwarding opaque ciphertext frames without possessing the keys to decrypt or inspect room content. When all participants exit or the room reaches its Time-To-Live (TTL) expiration, all room state is permanently purged from memory and storage.
 
 ### 1.2 Core Product Principles & Non-Negotiables
 1. **Zero Knowledge by Design**: The server relay never receives plaintext document text, file uploads, or encryption keys. Decryption keys exist exclusively in ephemeral client RAM.
@@ -40,8 +40,8 @@ The system maintains strict attribution to its author across all legal notices, 
 - **Personal Website**: [https://avishkark.in](https://avishkark.in)
 - **Contact Email**: [avishkarkedar+text@gmail.com](mailto:avishkarkedar+text@gmail.com)
 - **Source Code Repository**: [https://github.com/AvishkarKedar/textshare](https://github.com/AvishkarKedar/textshare)
-- **Production Host**: [https://code.avishkark.in](https://code.avishkark.in)
-- **Relay VPS Host**: `https://relay.avishkark.in` (`wss://relay.avishkark.in`)
+- **Production Host**: [https://code.avishkarkedar.com](https://code.avishkarkedar.com) (`code.avishkark.in` redirects here)
+- **Relay Host**: `https://textshare-sync.avishkarkedar.workers.dev` (`wss://textshare-sync.avishkarkedar.workers.dev`) — Cloudflare Worker, the sole relay (the Oracle VPS relay was decommissioned 2026-11)
 - **License**: MIT License (Permissive open source)
 
 ---
@@ -104,7 +104,7 @@ stateDiagram-v2
 #### 4.1.1 Room Code Allocation & HTTP Status Protocol
 - **Room Code Alphabet**: `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (32 characters; excludes ambiguous glyphs `0`, `O`, `1`, `I`). Total namespace: $32^6 = 1,073,741,824$ unique rooms.
 - **Relay Handshake Status Codes**:
-  - `426 Upgrade Required`: Auth token accepted, client proceeds to WebSocket upgrade (`wss://relay.avishkark.in/room/CODE?a=AUTH`).
+  - `426 Upgrade Required`: Auth token accepted, client proceeds to WebSocket upgrade (`wss://textshare-sync.avishkarkedar.workers.dev/room/CODE?a=AUTH`).
   - `403 Forbidden`: Auth token invalid / wrong password.
   - `404 Not Found`: Room does not exist or has expired.
   - `409 Conflict`: Room code already occupied during exclusive creation attempt.
@@ -182,9 +182,9 @@ export interface SyntaxToken {
 
 #### 4.4.1 Execution Request Pipeline
 1. Client issues `POST /api/run` with body `{ language, code, stdin }`.
-2. Cloudflare Pages Function (`functions/api/run.ts`) validates payload size ($< 64\text{ KB}$) and supported language identifiers.
-3. Function proxies request over HTTPS to Oracle VPS Relay (`https://relay.avishkark.in/run`).
-4. VPS executes process inside Bubblewrap sandbox with CPU execution timeout ($5000\text{ ms}$) and memory limits ($128\text{ MB}$).
+2. Cloudflare Pages Function (`functions/api/run.ts`) validates payload size and supported language identifiers and applies a per-IP rate limit.
+3. Function proxies the request over HTTPS to the public Wandbox sandbox (`https://wandbox.org/api/compile.json`).
+4. Wandbox compiles and runs the program. The relay plays no part in execution — no user code ever runs on the relay.
 5. Returns JSON `{ stdout, stderr, exitCode, durationMs }` to client terminal panel.
 
 #### 4.4.2 Sandbox Security Flags (`bwrap`)
@@ -272,9 +272,9 @@ bwrap \
 +-----------------------------+-------------------+---------------------------------------------+
 | First Contentful Paint (FCP)| < 500 ms          | Lighthouse on 4G Throttle                   |
 | Time to Interactive (TTI)   | < 800 ms          | Puppeteer Headless Chrome Benchmark         |
-| WebSocket Latency (RTT)     | < 40 ms           | WSS Ping/Pong to Oracle VPS Relay           |
+| WebSocket Latency (RTT)     | < 150 ms          | WSS Ping/Pong to the Cloudflare Worker relay (first connect may include a cold start) |
 | PBKDF2 Key Derivation Time  | 150 ms - 350 ms   | WebCrypto 600,000 Iterations Benchmark      |
-| Code Sandbox Startup Time   | < 120 ms          | Linux Bubblewrap Namespace Creation         |
+| Runner Round-trip (Python)  | < 5 s             | `/api/run` → Wandbox compile+run (~1.5 s observed for a trivial script) |
 | Static Export Bundle Size   | < 450 KB gzip     | Next.js Turbopack dist/ Build Output        |
 | Unit & Feature Test Suite   | 20/20 Passing     | Vitest Automation Suite                     |
 | TypeScript Type Diagnostics | 0 Errors          | Strict npx tsc --noEmit Typecheck           |
@@ -286,8 +286,8 @@ bwrap \
 ## 6. System Limits & Quotas Table
 
 - **Room Code Lifetime (TTL)**: Choice of 10 minutes (default), 1 hour, or 24 hours after last disconnect.
-- **Maximum Concurrent Peers per Room**: 120 peers on VPS relay (30 peers on Cloudflare Worker fallback).
-- **Maximum Binary Frame Size**: 512 KB per individual WebSocket binary message.
-- **Maximum Compaction Threshold**: 10 MB document CRDT history before automated snapshot compaction.
-- **Maximum File Attachment Size**: 50 MB per client-encrypted file chunk.
-- **IP Rate Limiting**: 600 room lookups / min per IP; 60 room creations / min per IP.
+- **Maximum Concurrent Peers per Room**: 60 (Cloudflare Worker relay, `MAX_CONNS`; adjustable at runtime from the admin dashboard).
+- **Maximum Binary Frame Size**: 256 KB per individual WebSocket binary message (`MAX_FRAME`).
+- **Maximum Compaction Threshold**: 5 MB of room log before automated snapshot compaction (`MAX_LOG_BYTES`).
+- **Encrypted File Storage**: 400 chunks per file, 32 files per room (`MAX_FILE_CHUNKS` / `MAX_FILES_PER_ROOM`).
+- **IP Rate Limiting**: 300 general requests / min per IP; 20 room creations / min; 8 failed auth attempts / min (all adjustable at runtime from the admin dashboard).

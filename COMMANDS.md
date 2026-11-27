@@ -20,7 +20,7 @@ Whenever you modify, add, or refactor code in `c:\Users\Dell\Desktop\textshare`,
 | permission model, TTL, or limits        |                    | or System Limits Table.                                |
 +-----------------------------------------+--------------------+--------------------------------------------------------+
 | API endpoint, WebSocket frame opcode,   | Architecture.md    | Update Mermaid diagrams, Protocol Frame Matrix, Layer  |
-| data flow, WebCrypto, WebRTC, VPS relay |                    | Specifications, or Directory Structure.                |
+| data flow, WebCrypto, WebRTC, Worker relay |                    | Specifications, or Directory Structure.                |
 +-----------------------------------------+--------------------+--------------------------------------------------------+
 | New invariant, security constraint,     | rules.md           | Add a numbered Rule with Bad vs Good code snippets,    |
 | CSP policy, or banned anti-pattern      |                    | root causes, and verification checklists.              |

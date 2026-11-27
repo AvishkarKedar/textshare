@@ -15,7 +15,7 @@
 //
 // Security posture:
 //   - STRICT host allowlist below — this function must never become an open
-//     proxy (SSRF). Only the two production relays are reachable, both https.
+//     proxy (SSRF). Only the production relay is reachable, https only.
 //   - Only the relay-relevant request headers are forwarded (content-type,
 //     x-room-auth, authorization, range). Cookies and anything else the relay
 //     does not need are dropped.
@@ -34,8 +34,7 @@ interface PagesContext {
 }
 
 const ALLOWED_HOSTS = new Set([
-  "textshare-sync.avishkarkedar.workers.dev", // primary relay (Cloudflare Worker)
-  "relay.avishkark.in", // fallback relay (VPS; kept for when it returns)
+  "textshare-sync.avishkarkedar.workers.dev", // the sole production relay (Cloudflare Worker)
 ]);
 
 const ALLOWED_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "DELETE"]);

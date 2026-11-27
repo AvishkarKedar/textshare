@@ -8,7 +8,8 @@
  *
  * The session itself is started by the store's submitEntry() (create/join
  * room) — no socket.io is involved anywhere; the client speaks the same
- * binary frame protocol as relay.avishkark.in.
+ * binary frame protocol of the Cloudflare Worker relay
+ * (textshare-sync.avishkarkedar.workers.dev).
  */
 
 import { useEffect } from "react";

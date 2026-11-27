@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Full E2E test of the anonshare sync protocol against the LIVE relay
- * (default: textshare-sync.avishkarkedar.workers.dev — override with
- * RELAY=https://relay.avishkark.in), replicating exactly what the browser client does:
+ * (default: https://textshare-sync.avishkarkedar.workers.dev, the sole
+ * production relay — override with RELAY=https://<any relay origin>),
+ * replicating exactly what the browser client does:
  *   - PBKDF2(600k) key derivation  (key + auth)
  *   - room create via POST ?create=1
  *   - 2 WebSocket peers join with ?a=&o=&cid=
@@ -109,8 +110,8 @@ async function main() {
     const r = await fetch(`${RELAY}/room/${code}?${p}`, { method: 'POST' })
     const j = await r.json().catch(() => ({}))
     // Client contract (relay.ts createRoom): 426 = create accepted — the body
-    // is advisory only. The VPS relay replies {ok:true,error:'expected_websocket'};
-    // the Worker replies {error:'expected_websocket'} without the ok field.
+    // is advisory only. The relay replies {ok:true,error:'expected_websocket'}
+    // (older Worker builds omit `ok`; only the status is authoritative).
     // Accept either shape; the join below proves the room really exists.
     report('create-room', r.status === 426, `HTTP ${r.status} bodyOk=${!!j.ok}`)
   }

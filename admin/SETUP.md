@@ -28,7 +28,7 @@ This has to be a **second, separate** Pages project from the main site (the main
 2. Build settings: **no build command**, output directory `admin`.
 3. Deploy, then go to the new project's **Custom domains** and add `admincode.avishkark.in`.
 4. Cloudflare will prompt you to add the DNS record automatically if `avishkark.in`'s zone is already on Cloudflare (it is).
-5. CORS: the relay's origin allowlist must include the dashboard's origin. The defaults in `relay/server.js` and `worker/src/index.js` already include `https://admincode.avishkark.in` (and the `admin.code` variant). If you serve the dashboard from any other origin, set `ALLOWED_ORIGINS` on the relay (env var) / Worker (`wrangler var`) to include it - otherwise the browser blocks the login request at the preflight.
+5. CORS: the relay's origin allowlist must include the dashboard's origin. The default in `worker/src/index.js` already includes `https://admincode.avishkark.in` (and the `admin.code` variant). If you serve the dashboard from any other origin, add it to the Worker's `CORS` allowlist in `worker/src/index.js` and redeploy - otherwise the browser blocks the login request at the preflight.
 
 ## 3. First login
 

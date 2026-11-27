@@ -1,7 +1,14 @@
 // Cloudflare Pages Function: /api/status
-// Pings the real relay (relay.avishkark.in) and reports LIVE metrics.
-// Falls back to the Cloudflare Worker relay if the VPS is unreachable.
-// No hardcoded uptime, no fake "operational" — the relay is actually probed.
+// Probes the production relay — the Cloudflare Worker
+// (textshare-sync.avishkarkedar.workers.dev), the sole relay since the VPS
+// relay was decommissioned (2026-11) — and reports LIVE data. No hardcoded
+// uptime, no fake "operational": the relay is actually probed on every request.
+//
+// The Worker implements /health only (no /health/stats), so the live room /
+// peer / chunk counters are reported as UNAVAILABLE rather than fake zeros:
+// `relay.statsAvailable: false` tells the status modal to render "n/a". If a
+// relay ever exposes /health/stats with a numeric uptime, the counters light
+// up automatically.
 
 interface RelayHealth {
   ok?: boolean;
@@ -17,10 +24,17 @@ interface RelayStats {
   activeRooms?: number;
   connectedPeers?: number;
   storedFileChunks?: number;
-  sandbox?: string;
-  concurrency?: { activeRuns?: number; queuedRuns?: number; maxConcurrent?: number };
-  memory?: { rssMb?: number; heapUsedMb?: number };
 }
+
+const RELAY_HOST = "textshare-sync.avishkarkedar.workers.dev";
+
+// Limits the Worker relay actually enforces (worker/src/index.js): MAX_CONNS
+// sockets per room, Limiter Durable Object per-minute ceilings, file chunks.
+const MAX_CONNS_PER_ROOM = 60;
+const IP_PER_MIN = 300;
+const CREATE_PER_MIN = 20;
+const AUTH_PER_MIN = 8;
+const MAX_FILE_CHUNKS = 400;
 
 function formatDuration(ms: number): string {
   const s = Math.floor(ms / 1000);
@@ -39,12 +53,22 @@ async function probe(host: string): Promise<{ health: RelayHealth | null; stats:
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 6000);
   try {
-    const [healthRes, statsRes] = await Promise.all([
-      fetch(`https://${host}/health`, { cache: "no-store", signal: ctrl.signal }),
-      fetch(`https://${host}/health/stats`, { cache: "no-store", signal: ctrl.signal }),
-    ]);
+    const healthRes = await fetch(`https://${host}/health`, { cache: "no-store", signal: ctrl.signal });
     const health = await healthRes.json().catch(() => null);
-    const stats = await statsRes.json().catch(() => null);
+
+    // /health/stats is optional. A relay without it answers 404
+    // {"error":"not_found"}; anything lacking a numeric uptime is "no stats",
+    // never "zero rooms".
+    let stats: RelayStats | null = null;
+    try {
+      const statsRes = await fetch(`https://${host}/health/stats`, { cache: "no-store", signal: ctrl.signal });
+      if (statsRes.ok) {
+        const s = await statsRes.json().catch(() => null);
+        if (s && typeof s.uptime === "number") stats = s;
+      }
+    } catch {
+      /* stats are optional — health alone decides operational/unreachable */
+    }
     return { health, stats, latencyMs: Date.now() - start };
   } catch {
     return { health: null, stats: null, latencyMs: Date.now() - start };
@@ -54,23 +78,14 @@ async function probe(host: string): Promise<{ health: RelayHealth | null; stats:
 }
 
 export async function onRequestGet(): Promise<Response> {
-  const primary = "relay.avishkark.in";
-  const fallback = "textshare-sync.avishkarkedar.workers.dev";
-
   // NOTE: the local result variable must NOT be named `probe` — a same-named
   // let binding shadows the probe() function and throws a TDZ ReferenceError
   // at runtime (compiles fine, crashes on Cloudflare with error 1101).
-  let relayHost = primary;
-  let probeRes = await probe(relayHost);
-  if (!probeRes.health) {
-    relayHost = fallback;
-    probeRes = await probe(relayHost);
-  }
+  const probeRes = await probe(RELAY_HOST);
 
   const online = !!probeRes.health?.ok;
   const stats = probeRes.stats;
-  const sandbox = probeRes.health?.sandbox || stats?.sandbox || "unknown";
-  const isVps = relayHost === primary;
+  const statsAvailable = stats !== null;
 
   return Response.json(
     {
@@ -80,21 +95,21 @@ export async function onRequestGet(): Promise<Response> {
       environment: "production",
       timestamp: new Date().toISOString(),
       relay: {
-        host: relayHost,
-        fallback,
+        host: RELAY_HOST,
+        fallback: null,
         status: online ? "operational" : "unreachable",
         probed: true,
         latencyMs: probeRes.latencyMs,
         runtime: probeRes.health?.runtime || "unknown",
         websocketPath: "/room/<CODE>",
+        statsAvailable,
         uptime: stats?.uptime ?? 0,
-        uptimeHuman: stats?.uptime ? formatDuration(stats.uptime * 1000) : "unknown",
+        uptimeHuman: statsAvailable ? formatDuration((stats?.uptime ?? 0) * 1000) : "unknown",
         activeRooms: stats?.activeRooms ?? 0,
         connectedPeers: stats?.connectedPeers ?? 0,
         storedFileChunks: stats?.storedFileChunks ?? 0,
-        sandbox,
-        memory: stats?.memory ?? null,
-        runnerConcurrency: stats?.concurrency ?? null,
+        memory: null,
+        runnerConcurrency: null,
       },
       crypto: {
         algorithm: "PBKDF2-SHA-256",
@@ -104,19 +119,18 @@ export async function onRequestGet(): Promise<Response> {
         authStorage: "SHA-256(auth) only",
       },
       rooms: {
-        maxConnections: isVps ? 120 : 60,
+        maxConnections: MAX_CONNS_PER_ROOM,
         ttlOptions: ["10m", "1h", "24h"],
         activeNow: stats?.activeRooms ?? 0,
       },
       runner: {
-        languages: 8,
-        supported: ["python", "javascript", "c", "cpp", "java", "rust", "go", "bash"],
-        stdin: true,
-        pythonPackages: ["numpy", "pandas", "sympy", "matplotlib", "requests", "bs4", "pillow"],
-        sandbox,
-        maxRamMb: 256,
-        timeoutMs: 8_000,
-        note: "self-hosted bubblewrap sandbox on the relay (no external execution API is used)",
+        // The relay executes nothing. Code execution (UI currently hidden
+        // behind COMPILER_ENABLED) is delegated by the Pages Function
+        // /api/run to wandbox.org; the relay never runs user code.
+        languages: 9,
+        supported: ["python", "javascript", "typescript", "c", "cpp", "java", "rust", "go", "bash"],
+        sandbox: "none on relay — external executor (wandbox.org) via /api/run",
+        note: "no code runs on the relay; execution is delegated to wandbox.org by /api/run",
       },
       sync: {
         service: "anonshare-sync",
@@ -124,11 +138,10 @@ export async function onRequestGet(): Promise<Response> {
         features: ["presence", "cursors", "edits", "chat", "file chunks", "typing indicators"],
       },
       limits: {
-        ipPerMin: isVps ? 600 : 300,
-        createPerMin: isVps ? 60 : 20,
-        authAttemptsPerMin: 8,
-        maxFileSizeMb: 25,
-        maxFileChunks: 400,
+        ipPerMin: IP_PER_MIN,
+        createPerMin: CREATE_PER_MIN,
+        authAttemptsPerMin: AUTH_PER_MIN,
+        maxFileChunks: MAX_FILE_CHUNKS,
       },
     },
     { headers: { "Cache-Control": "no-store" } },
