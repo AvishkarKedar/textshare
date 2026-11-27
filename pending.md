@@ -19,7 +19,11 @@ path). Fix in the dashboard: **Workers & Pages → textshare-sync → Settings �
 Deploy command → `npx wrangler deploy`** (Root directory `worker`). The repo side is valid
 (`wrangler.toml` → `main = "src/index.js"`; `wrangler deploy --dry-run` clean on 4.165).
 Until this is fixed the live Worker keeps running the older (healthy) build and the pending
-Worker changes in P2 stay undeployed.
+Worker changes in P2 stay undeployed. Validated locally with `npx wrangler deploy
+--dry-run` under wrangler 4.153.0 (the version the CF build used) and 4.165.0 —
+clean ~51.8 KiB bundle, all three Durable Object bindings resolve. Root directory
+stays `worker/`; the build command can stay empty (plain-JS worker, no build step).
+After saving, **Retry deployment** (or push any commit).
 
 ---
 
@@ -79,6 +83,18 @@ www variant to resolve (old links, SEO canonicalization), add in CF DNS:
 is fully functional at the bare domain.
 
 ---
+## Relay state — 2026-11-27 (VPS decommissioned)
+
+The Oracle VPS relay — both `relay.avishkark.in` and the later
+`relay.avishkarkedar.com` name — was shut down by the owner and answers 502.
+The Cloudflare Worker `textshare-sync.avishkarkedar.workers.dev` is the sole
+relay: `DEFAULT_RELAY` is the Worker, `FALLBACK_RELAY` is empty, and the
+same-origin proxy refuses the retired hosts (403 `relay_not_allowed`). The VPS
+relay source (`relay/`) and its VPS-only diagnostics were removed from the
+repo. `/api/run` stays on wandbox.org while the compiler UI is hidden.
+
+---
+
 ## P0 — ~~URGENT~~ ✅ RESOLVED 2026-09-27 (owner redeployed the VPS relay)
 
 Probed live on 2026-09-23 — every run on `relay.avishkark.in/run` fails:

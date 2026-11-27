@@ -268,30 +268,32 @@ The runner UI is currently hidden (`COMPILER_ENABLED = false` in
 Execution flows `runCode()` → `POST /api/run` (Pages edge function, which
 validates language/source/stdin against the supported set, enforces size caps
 and a best-effort per-IP rate limit) → `POST https://wandbox.org/api/compile.json`
-(the public Wandbox sandbox). Nothing runs on the relay: the Cloudflare Worker
-relay has no runner and never executes user code. Code sent to a runner is
-**not** end-to-end encrypted — a runner must read it to execute it.
+(the public [wandbox.org](https://wandbox.org) sandbox). Each language runs on a
+pinned compiler (cpython 3.12, node 20, TypeScript 5, gcc 13, go 1.23, rust 1.82,
+OpenJDK 22); when Wandbox retires a pin, the newest matching compiler is resolved
+automatically at run time. Nothing runs on the relay: the Cloudflare Worker relay
+has no runner and never executes user code. Code sent to a runner is **not**
+end-to-end encrypted — a runner must read it to execute it.
 
-| Language | Accepted names | Notes |
-|---|---|---|
-| Python | `python`, `py` | |
-| JavaScript / TypeScript | `javascript`, `js`, `node`, `typescript`, `ts` | TS is accepted and executed as JS |
-| C | `c` | C++-only headers/`std::` auto-route to the C++ compiler (checked on client and edge) |
-| C++ | `cpp`, `c++` | |
-| Go | `go`, `golang` | |
-| Rust | `rust`, `rs` | compiles routinely take ~20 s; the function allows up to 28 s |
-| bash | `bash`, `sh` | |
-| Java | `java` | |
+| Language | Accepted names | Toolchain (wandbox.org) | Notes |
+|---|---|---|---|
+| Python | `python`, `py` | cpython 3.12 | stdlib only — no third-party packages on the public runner |
+| JavaScript | `javascript`, `js`, `node`, `typescript`, `ts` | node 20 / TypeScript 5 | TypeScript compiles and runs natively |
+| C | `c` | gcc 13 | C++-only headers/`std::` auto-route to g++ (checked on client and edge) |
+| C++ | `cpp`, `c++` | g++ 13 | |
+| Go | `go`, `golang` | go 1.23 | |
+| Rust | `rust`, `rs` | rustc 1.82 | compiles routinely take ~20 s |
+| bash | `bash`, `sh` | bash | |
+| Java | `java` | OpenJDK 22 | a `public class` is auto-renamed to Wandbox's `prog` convention |
 
-**stdin is supported** — input is passed to the program and stdin is closed
-(EOF) when the input box is empty, so a blocking `input()` fails fast instead
-of hanging. Runs are cached 15 seconds per identical (language, code, stdin)
-triple.
+**stdin is supported in every language.** The terminal drawer has a dedicated
+input box; input is piped to the program and stdin is closed (EOF) when the
+box is empty, so a blocking `input()` fails fast instead of hanging.
 
-**Limits:** a 25 s hard timeout in the Pages Function (Wandbox ceiling 28 s),
-20 runs per IP per minute at the edge (the authoritative ceiling is Wandbox's
-own). Anything else returns an honest `400 language_not_supported` listing the
-supported set.
+**Runner limits:** 28 s per compile+run (Wandbox ceiling; the client's own
+watchdog fires at 45 s), 256 KB source, 64 KB stdin, 20 runs per IP per
+minute. Unsupported input returns an honest `400 language_not_supported`
+listing the supported set.
 
 ---
 

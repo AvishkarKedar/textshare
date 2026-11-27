@@ -1626,3 +1626,70 @@ Stage Summary:
 - Replaced with honest alternatives: StatsStrip shows real product principles, StatusModal shows real config, all lists start empty.
 - Added proper favicon: generated minimalist > logo, saved to public/favicon.png, wired into layout.
 - Everything is now REAL or honestly empty. Lint clean. Zero fake data.
+
+---
+Task ID: OPS-1 (Cloudflare Worker deploy fix + full check-and-perfect pass)
+Agent: main (Z.ai Code)
+Task: User reported the Cloudflare Worker build failing; directives: adopt new PAT, check everything, patch/update everything, VM relay back online → make everything perfect.
+
+Work Log:
+- Synced local clone to origin/main (was 6 behind): fast-forwarded to 260f849 — the VM-relay-primary restore (DEFAULT_RELAY=relay.avishkark.in, Worker fallback) was already on the remote, together with the security PRs (root 19→0 vulns, worker wrangler 3.90→4.86 clearing 15 Dependabot alerts, CI SHA-pinning).
+- Diagnosed the Worker deploy failure from the owner's build log: deploy command `npx wrangler deploy upload` is invalid (wrangler treats `upload` as the entry-point file). The fix is dashboard-side (Deploy command → `npx wrangler deploy`); documented in pending.md P2.
+- Validated the worker source locally: `npx wrangler deploy --dry-run` clean under wrangler 4.153.0 (the exact version the CF build used) and 4.163.0 — 51.8 KiB bundle, ROOM/Limiter/Registry Durable Object bindings all resolve.
+- Security/update sweep: npm audit 0 vulnerabilities in root, worker and relay (mini-service is bun-managed, no npm lock). `npm update` refreshed ~35 semver-safe packages (react 19.3.1, next 16.4.6, radix-ui set, tanstack-query, next-intl, lib0…); majors deliberately skipped (prisma 7, framer-motion 14, lucide 1.x, eslint 10, react-day-picker 10). worker wrangler bumped to ^4.163.0; relay lockfile re-resolved (ws 8.21.3).
+- Found and killed a stale `next dev` on :3000 serving an old v5.1-era copy from /home/z/my-project (sandbox boot leftover) that hijacked the first E2E attempt; re-ran the browser E2E against the real production stack (`wrangler pages dev dist` + real functions/).
+- Live probes: code.avishkark.in 200 (landing clean: no runner FAQ, no voice), relay.avishkark.in /health 200, textshare-sync workers.dev /health 200.
+
+Verification:
+- tsc 0 errors · vitest 20/20 · next build clean (static export to dist/)
+- Protocol E2E vs LIVE VM relay (scripts/e2e-live-sync.mjs): 10/10 — create/426, connect+state, E2EE replay, live update decrypt, awareness, grant-edit, file PUT/GET/DELETE, wrong-password rejection, owner delete + T_KILLED.
+- Browser E2E (production build + real Pages Functions, ?relay=relay.avishkark.in): desktop room create → editor "synced"+"e2e", NO Run/Terminal/Voice/Whiteboard buttons (compiler-hide verified in browser); 2-tab join → E2EE text replay, live A<->B sync, sealed chat delivery, presence 2/2, zero page errors. Pixel 7 (412×915): landing + editor NO-OVERFLOW, mobile nav renders, rejoin synced, zero errors.
+
+Stage Summary:
+- Repo fully synced with the remote, 0 vulnerabilities everywhere, all semver-safe updates applied, full gate suite green on the updated tree.
+- The ONLY remaining fix is dashboard-side: the Workers Builds deploy command must be `npx wrangler deploy` (pending.md P2). Everything else — VM relay primary, Worker fallback, site, CI — verified healthy.
+
+Task ID: SESSION-2026-11-19
+Agent: main (z.ai)
+Task: VPS relay back online → restore it as primary; security patch pass; Worker deploy fix; push 47 commits with fresh PAT
+
+Work Log:
+- VPS relay liveness (relay.avishkark.in): DNS → Cloudflare-proxied IPs, root 200 (0.63s), /room/ZZZZZZ/exists 200, join on missing room → 404 no_room (correct), code.avishkark.in back to 200 (earlier P0 NXDOMAIN resolved).
+- Full protocol E2E against live VPS: scripts/e2e-live-sync.mjs → 10/10 (create, dual-peer join+replay, sealed T_UPDATE decrypt, awareness, T_GRANT, file PUT/GET/DELETE, wrong-password reject, owner delete + T_KILLED).
+- Relay topology flip (src/lib/relay.ts): DEFAULT_RELAY=relay.avishkark.in (VPS primary again, ~3x faster RTT), FALLBACK_RELAY=textshare-sync.avishkarkedar.workers.dev. Proxy allow-list + script defaults reordered; status.ts/admin already VPS-primary.
+- Security pass — npm audit 26 vulns (3 crit / 9 high) → 0:
+  - Removed unused prod deps @mdxeditor/editor + react-syntax-highlighter (zero imports; dragged high-sev js-yaml + prismjs chains).
+  - vitest 2.1.9 → 5.1.1 (critical tinypool RCE, @vitest/mocker, esbuild/vite/vite-node chains); vitest.config.js → .mjs.
+  - sharp 0.34.3 → 0.35.5 (libvips/libheif CVEs); in-range fixes: zod, prisma/deepmerge-ts, minimatch, source-map-js.
+  - worker: wrangler 3.114 → 4.165, deploy dry-run verified (51.78 KiB, 3 DO bindings).
+- Zero-crash gates: tsc 0 errors · vitest 20/20 · next build clean (Next 16.4.6) · browser E2E desktop 1280x800 + Pixel 7 (room 438RGD created on live VPS via ?relay= override: create POST 426, exists peers:1, editor synced+e2e, chat delivered, no overflow 412==412, zero page errors).
+- Cloudflare Worker deploy failure diagnosed: dashboard Deploy command "npx wrangler deploy upload" — wrangler treats "upload" as the positional entry-point path (no such file). Repo side is healthy (wrangler.toml main=src/index.js, dry-run OK). FIX = dashboard → textshare-sync Worker → Settings → Build → Deploy command → "npx wrangler deploy".
+- Push with fresh PAT rejected: remote had parallel work (260f849 relay flip, 56fa81f worker wrangler 4.86 + Dependabot PRs, 6fd0f39 CI SHA-pinning, e973e35 deps refresh + deploy-command docs). Merged remote-live/main into local: package.json = their prisma ^6.19.3 + sharp removal + deepmerge-ts override + my vitest ^5.1.1; worker wrangler ^4.165.0; locks re-resolved via npm install. Merge re-gated (tsc/vitest/build) before push.
+
+Stage Summary:
+- VPS is primary again (live-verified 10/10 + browser E2E both viewports), Worker failover intact.
+- Vulnerabilities 26 → 0; two dead prod deps removed; toolchain current (vitest 5, sharp 0.35, wrangler 4).
+- Remaining operator action: change the Worker dashboard Deploy command to "npx wrangler deploy" so the stale Worker (5 unpushed commits) redeploys.
+
+---
+Task ID: SESSION-2026-11-27
+Agent: main (z.ai)
+Task: Owner is shutting down the VPS — remove the VPS relay entirely, keep the Cloudflare Worker as the only relay, make it perfect, test everything
+
+Work Log:
+- Live state first: relay.avishkark.in → 502 (VPS already down), relay.avishkarkedar.com (the parallel session's rename of the same VPS) → 502; Worker /health 200; code.avishkark.in now 301s to code.avishkarkedar.com (parallel SEO commits). Old production status already failover-hopping to the Worker on every probe.
+- Cloudflare-only proof before touching code: scripts/e2e-live-sync.mjs vs the live Worker → 10/10.
+- Client (src/lib/relay.ts): DEFAULT_RELAY = Worker, FALLBACK_RELAY = "" (single-entry candidate list — no dead-host hop), relayHost() no longer special-cases localhost:8787 (dev uses the production Worker; ?relay=localhost:8787 for a self-run relay). LEGACY_RELAY from the remote's domain commit dropped (both VPS names are dead).
+- Same-origin proxy allowlist + dev shim: Worker only — retired hosts → 403 relay_not_allowed (verified in dev). SSRF guard kept.
+- functions/api/status.ts rewritten Worker-only: probes the Worker, /health/stats optional (Worker has none) → statsAvailable:false instead of fake zeros; Worker caps 60/300/20/8; honest runner block (wandbox via /api/run, nothing runs on the relay). StatusModal renders n/a for unavailable counters.
+- admin dashboard: Worker default + only option; localStorage migration away from the stale VPS URL.
+- Deleted relay/ (server.js, Dockerfile, docker-compose, systemd, Caddyfile, nginx.conf, README) + scripts/relay-version-discriminator.mjs + scripts/runner-matrix.mjs + `relay` npm script. mini-services/anonshare-sync left (unrelated socket.io helper).
+- scripts/live-endpoint-verify.mjs rewritten Cloudflare-only against code.avishkarkedar.com: asserts the retired host is refused (403), SSRF guard, 405 on bad method, Worker room/file/auth contract, admin-login rejection, CORS posture. scripts/README.md updated.
+- Docs: README (23 asserted replacements — architecture diagram, runner section now Wandbox with pinned compilers, limits 60/256KB/5MB/300/20/8, known gaps), AGENTS.md, PRD.md, Architecture.md (mermaid relay subgraph + /run sequence), pending.md (new P0: Workers Builds deploy command is now CRITICAL), COMMANDS.md, admin/SETUP.md.
+- Merge with remote 92b7aff..bb5ad51 (SEO domain → code.avishkarkedar.com, VPS-domain rename, password sanitization): conflicts resolved in README (kept their pinned-compiler table, dropped the stale "VPS is back online" text), pending.md, relay.ts, proxy, status.ts, scripts; discriminator stays deleted.
+- Fresh advisory during merge: effect <=3.22.0 ReDoS via @prisma/config + @hookform/resolvers (both pin 3.21.0 exactly) → overrides "effect": "~3.22.5"; audit back to 0 (root + worker); prisma generate OK.
+- Gates on the merged tree: tsc 0 · vitest 20/20 · next build clean · wrangler 4.165 dry-run 51.80 KiB · protocol E2E 10/10 vs Worker · browser E2E (no ?relay= override): desktop room create via form → synced+e2e, room live on Worker (peers 1); Pixel 7 rejoin synced, no overflow, zero errors.
+
+Stage Summary:
+- The app is Cloudflare-only: the Worker is the sole relay, every VPS reference (code, scripts, admin, source, docs) is gone, and the proxy actively refuses the retired hosts.
+- Remaining owner action (now critical): dashboard → textshare-sync → Settings → Build → Deploy command = `npx wrangler deploy`.
