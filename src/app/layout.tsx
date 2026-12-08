@@ -103,9 +103,11 @@ export const metadata: Metadata = {
     siteName: "AnonShare",
     images: [
       {
-        url: "/og.png",
-        width: 1200,
-        height: 630,
+        // ?v=2 cache-busts the edge (og.png is cached 24h) so share
+        // previews always pick up the current image on regen.
+        url: "/og.png?v=2",
+        width: 1280,
+        height: 600,
         alt: "AnonShare — Real-Time Encrypted Code Sharing",
       },
     ],
@@ -117,7 +119,7 @@ export const metadata: Metadata = {
     title: "AnonShare — Live Code & Text Sharing, End-to-End Encrypted",
     description:
       "Share code and text live in an end-to-end-encrypted room. 6-character codes, live cursors, chat and file sharing, zero registration.",
-    images: ["/og.png"],
+    images: ["/og.png?v=2"],
     creator: "@avishkarkedar",
   },
   robots: {
@@ -167,8 +169,8 @@ const jsonLd = [
       "name": "Avishkar Kedar",
       "url": "https://portfolio.avishkarkedar.com",
     },
-    "image": "https://code.avishkarkedar.com/og.png",
-    "screenshot": "https://code.avishkarkedar.com/og.png",
+    "image": "https://code.avishkarkedar.com/og.png?v=2",
+    "screenshot": "https://code.avishkarkedar.com/og.png?v=2",
     "featureList": [
       "End-to-End Encryption with AES-GCM-256 and PBKDF2-SHA256 (600k rounds)",
       "Instant 6-Character Ephemeral Room Codes",
