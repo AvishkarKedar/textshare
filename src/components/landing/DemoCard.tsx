@@ -21,13 +21,17 @@ interface Line {
 const SCRIPT: Line[] = [
   { text: "// three strangers, one room, zero plaintext", author: "mz" },
   { text: "const room = await anonshare.join('XK42QM')", author: "you" },
-  { text: "", author: "you" },
   { text: "const seal = (msg) => room.encrypt(msg)", author: "av" },
   { text: "// the relay only ever sees this:", author: "mz" },
   { text: "// a2f9…c41b  (AES-GCM, 256-bit)", author: "mz" },
-  { text: "", author: "av" },
-  { text: "room.on('peer', (p) => p.send(seal('hi ' + p.name)))", author: "av" },
-  { text: "// erased for everyone when the last tab closes", author: "you" },
+  { text: "room.on('peer', (p) => p.send(seal('hi')))", author: "av" },
+  { text: "await room.files.add('notes.md')", author: "you" },
+  { text: "room.chat.send(seal('nice, works!'))", author: "mz" },
+  { text: "// cursors, chat, files — all sealed", author: "av" },
+  { text: "room.on('last-peer-gone', () => room.erase())", author: "you" },
+  { text: "// nothing left on the server, ever", author: "mz" },
+  { text: "// erased when the last tab closes", author: "av" },
+  { text: "// zero plaintext, zero trace", author: "you" },
 ];
 
 const AUTHORS = {

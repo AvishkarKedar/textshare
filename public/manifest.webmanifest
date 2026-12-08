@@ -1,7 +1,7 @@
 {
   "name": "AnonShare — Real-Time Encrypted Code & Text Sharing",
   "short_name": "AnonShare",
-  "description": "Live, zero-knowledge, end-to-end encrypted code and text sharing in your browser. 6-character room codes with live cursors, code runner, and zero registration.",
+  "description": "Live, zero-knowledge, end-to-end encrypted code and text sharing in your browser. 6-character room codes, live cursors, multi-file editing, chat, and zero registration.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
