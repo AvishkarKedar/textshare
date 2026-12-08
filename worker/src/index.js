@@ -191,9 +191,14 @@ function constEq(a, b) {
   return diff === 0
 }
 
-// Isolate start — /health/stats reports uptime from this anchor (Workers are
-// stateless; a fresh isolate honestly reports a small uptime, never a fake one).
-const START_TS = Date.now()
+// Isolate start for /health/stats. Date.now() is frozen (0) at module scope on
+// the Workers runtime until the first request touches the isolate — so anchor
+// lazily on the first /health/stats call instead of at module init.
+let START_TS = 0
+function startedAt() {
+  if (!START_TS) START_TS = Date.now()
+  return START_TS
+}
 
 /* The per-IP limiters key on the visitor IP. Direct hits carry Cloudflare's
  * CF-Connecting-IP, but every request proxied through the Pages Function
@@ -954,7 +959,7 @@ async function routeRequest(request, env) {
       service: 'anonshare-sync',
       version: 4,
       runtime: 'cloudflare-worker',
-      uptime: Math.max(0, Math.floor((Date.now() - START_TS) / 1000)),
+      uptime: Math.max(0, Math.floor((Date.now() - startedAt()) / 1000)),
       activeRooms,
     })
   }
