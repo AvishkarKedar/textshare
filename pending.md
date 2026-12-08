@@ -3,37 +3,36 @@
 Shared task list for **Avishkar (owner)** and **the agent (Super Z)**.
 Anything done gets moved to the bottom "Completed" section (or deleted) — never silently.
 
-**Last updated:** 2026-12-08 (CI/Pages build-failure diagnosis + lockfile normalization + CI hardening)
-**Live state at last check:** `code.avishkarkedar.com` still on the `37e04ba` Pages build (fix not yet pushed) · Worker relay healthy and auto-deploying (uptime/activeRooms live) · `npm audit` 0
+**Last updated:** 2026-12-08 (CI fixed and verified green — @types/node restored; production deploy current)
+**Live state at last check:** `code.avishkarkedar.com` on the current deploy (tightened CSP + new `/api/status` shape confirmed live) · CI run #139 all 10 steps green · Worker relay healthy (`/health/stats` live) · `npm audit` 0 · browser E2E desktop + Pixel 7 clean
 
 ---
 
-## P0 (mixed owner/agent): CI + Pages builds failing since 49790f2 — fix staged, see below
+## P0 ~~(mixed owner/agent): CI + Pages builds failing since 49790f2~~ ✅ RESOLVED 2026-12-08 (CI #139 green, Pages deploy current)
 
-Three GitHub CI runs (49790f2, 9939f17, 19c52f8) failed at the **Build** step
-(`next build`, exit 1, ~5 s in), and the Cloudflare Pages "textshare" builds
-failed the same way — so `code.avishkarkedar.com` still serves the `37e04ba`
-build. Agent diagnosis (2026-12-08):
+Two stacked causes, both fixed and verified:
 
-- **Root cause found in the repo:** `package-lock.json` had been regenerated
-  by **npm 11**, which writes `libc` fields that Node 22's bundled **npm 10
-  silently strips** — every CI/Pages `npm install` rewrote the lockfile and
-  re-resolved the drifted entries against the live registry. Locally (npm 11)
-  nothing visible changed, which is why the previous session's gates passed
-  while every clean cloud install behaved differently. The lockfile is now
-  **normalized to the npm-10 format** (stable under npm 10 AND 11 — verified
-  round-trip, md5-identical), CI installs with `npm ci` (zero re-resolution),
-  and the new lockfile hash also forces a fresh Actions cache. A diagnostics
-  step now prints toolchain + native-binding state if the build ever fails
-  again. **This fix is committed locally but NOT pushed — the agent lost push
-  access (PAT expired); owner needs to paste a fresh PAT or push the patch
-  from `download/` (see handoff).**
-- **Owner check (~1 min, only if Pages still fails after the fix lands):**
-  Cloudflare dashboard → Workers & Pages → textshare → Settings → Build:
-  the build command must be exactly `npm run build` (NOT the old
-  `prisma generate && next build` — prisma was removed 2026-12-08), install
-  command `npm ci` (or empty), output directory `dist`. `.nvmrc` now pins
-  Node 22 for the Pages build.
+1. **npm-11 lockfile format drift** (fixed in `559ec6d`): the prune session had
+   regenerated `package-lock.json` with npm 11, whose `libc` fields npm 10
+   (CI's Node 22) silently strips, rewriting the lockfile and re-resolving
+   drifted entries on every cloud install. Lockfile normalized to the npm-10
+   format, CI now installs with `npm ci`, `.nvmrc` pins Node 22.
+2. **The actual Build-step killer (found via the job log after the first fix
+   still failed): the dep-prune removed the last transitive package that
+   hoisted `@types/node`, so `next build`'s TypeScript step died with
+   "Please install @types/node" on every clean cloud install (runs #135-138).**
+   Locally invisible — the sandbox parent dir's `node_modules` leaks into
+   module resolution. Fixed in `4593903`: `@types/node ^26.6.6` restored as a
+   devDependency (exact pre-prune lockfile version), lockfile +18 lines,
+   byte-stable under npm 10 AND npm 11.
+
+Verified end-to-end: CI #139 all 10 steps green · Pages serving the current
+deploy (new CSP + `/api/status` shape live) · `live-endpoint-verify` 40/40 ·
+browser E2E desktop (two-tab sync) + Pixel 7 clean, zero console errors.
+
+> **Lesson on record:** local gates can be fooled by parent-directory
+> `node_modules` leakage — the repo must explicitly carry every `@types/*`
+> package the build needs.
 
 ---
 

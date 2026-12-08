@@ -1732,3 +1732,21 @@ Work Log:
 Stage Summary:
 - CI failure diagnosed (npm-11 lockfile format vs npm-10 runner), fixed deterministically, and the workflow hardened; the same fix should also repair the Cloudflare Pages textshare build (same install path + fresh cache key), unless the Pages build command in the dashboard still references prisma — that 1-minute owner check stays in pending.md.
 - Standing rule for future agents recorded in AGENTS.md: never regenerate the root lockfile with npm 11; use `npx npm@10 install` so CI's npm 10 stays byte-compatible.
+
+---
+Task ID: SESSION-2026-12-08c
+Agent: main (z.ai)
+Task: Owner pasted a fresh PAT — push the staged CI fix, verify CI green, fix whatever still fails, verify production end-to-end
+
+Work Log:
+- PAT configured as a git credential-store file inside the clone's .git/ (never in the remote URL, never printed). Sandbox clone had been re-created and sat 21 commits behind origin/main at 19c52f8 with the staged CI-fix commit object lost — recovered it from download/ci-fix-96dee11.patch, ff-merged to 19c52f8, applied the patch with git am (became 559ec6d), re-ran the full gate suite (npm 10 ci zero drift · vitest 32/32 · eslint 0 · next build clean on Node 22 · audit 0 · worker wrangler dry-run · live protocol E2E 10/10), pushed.
+- CI #138 on 559ec6d STILL failed at the Build step — pulled the job log through the Actions logs API (works with the new PAT): "It looks like you're trying to use TypeScript but do not have the required package(s) installed. Please install @types/node". REAL root cause of every red run (#135-138): the 49790f2 dep-prune removed the last transitive package that hoisted @types/node into node_modules, so next build's TypeScript step died on every clean cloud install. The npm-11 lockfile drift was real but secondary. Locally invisible because the sandbox parent dir's node_modules/@types/node leaks into module resolution — a gate-blind spot now on record.
+- Fix: @types/node ^26.6.6 restored as a devDependency (the exact version the pre-prune lockfile carried, proven green on CI #134), added with npx npm@10 per the iron rule; lockfile +18 lines (the single entry), byte-stable under npm 10 AND npm 11 (md5 round-trip identical). Pushed as 4593903.
+- CI run #139: ALL 10 STEPS GREEN (install-deterministic · tests · lint · build · audit · worker dry-run).
+- Cloudflare Pages unblocked by the same fix: production now serves the current deploy — tightened CSP connect-src and the new /api/status shape (statsAvailable, activeRooms, lazy-anchor uptime) both confirmed live on code.avishkarkedar.com. The robots.txt "content signals" preamble is a Cloudflare zone feature, not a deploy marker.
+- Post-push verification: scripts/live-endpoint-verify.mjs 40/40 · 0 flagged. Browser E2E on production: desktop (two tabs — room create, typed text synced identical across peers, zero console errors) and Pixel 7 (room create + editor typing, zero errors). Screenshots in download/ci-verify-desktop-editor.png and download/ci-verify-pixel7-editor.png.
+
+Stage Summary:
+- "Many CI failed" fully resolved — two stacked causes (npm-11 lockfile format vs the npm-10 runner, and the prune dropping @types/node), both fixed deterministically; CI green end-to-end, production deploy current.
+- Remaining owner actions unchanged: PROXY_AUTH_KEY on BOTH sides to activate per-visitor rate limiting (optional), www CNAME (optional).
+- New iron rule recorded: the repo must explicitly carry every @types package the build needs — local sandbox gates can be fooled by parent-directory node_modules leakage.
