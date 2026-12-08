@@ -1750,3 +1750,24 @@ Stage Summary:
 - "Many CI failed" fully resolved — two stacked causes (npm-11 lockfile format vs the npm-10 runner, and the prune dropping @types/node), both fixed deterministically; CI green end-to-end, production deploy current.
 - Remaining owner actions unchanged: PROXY_AUTH_KEY on BOTH sides to activate per-visitor rate limiting (optional), www CNAME (optional).
 - New iron rule recorded: the repo must explicitly carry every @types package the build needs — local sandbox gates can be fooled by parent-directory node_modules leakage.
+
+---
+Task ID: SESSION-2026-12-08d
+Agent: main (z.ai)
+Task: Remove the ugly "v5.1 · whiteboard, slash commands, smart notifications" text + make the UI clean, fit-to-device, professionally laid out
+
+Work Log:
+- Hunted the text: absent from the working tree, the rendered live page, admin, README, and the service worker (which is network-first — no staleness). Git history showed it was the hero's version badge, removed long ago. VLM analysis of public/og.png found it: the SOCIAL SHARE PREVIEW image was captured 2026-09-19 in the v5.1 era and still showed that badge plus overflowing code lines, a logo overlapping the CTA, and a big dead band — exactly what anyone saw when the site link was shared.
+- og.png regenerated from the current hero (1280x600, cropped to content, captured at the demo card's "hold" moment via a scripted poll): no version text, no cut-offs, no overlaps. VLM review: "Ship it."
+- Real hero polish shipped alongside (fixes the same flaws on the live page, desktop + mobile):
+  - DemoCard script 9 -> 13 lines with no blank gaps — fills the 320px panel instead of trailing into dead space.
+  - Demo card vertically centered on lg+ — kills the bottom-right dead zone beside the taller copy column.
+  - Room-code input fills the row on mobile (was a fixed 176px strip with awkward empty width); unchanged at sm+.
+  - manifest description: dropped the "code runner" mention (feature is flag-hidden).
+- Edge-cache follow-up: /og.png is cached 24h, so the regenerated file alone wouldn't reach share previews until TTL. All references (openGraph, twitter card, JSON-LD image + screenshot) now point at /og.png?v=2 with corrected declared dimensions (1280x600, was wrongly 1200x630).
+- Gates on both pushes: vitest 32/32 · eslint 0 · build + TS clean · E2E 10/10 · no horizontal overflow at 1280 and Pixel 7 412. CI #141 and #142 green.
+- Live after deploy: hero renders the 13-line demo, zero console errors, live-endpoint-verify 40/40 · 0 flagged, /og.png?v=2 serves the new 1280x600 image, meta tags updated.
+- Capture procedure for future regens: production build, serve dist/, viewport 1280x640, poll the card footer for "synced · 3 peers" (hold phase), screenshot, crop to 1280x600, bump the ?v= in layout.tsx.
+
+Stage Summary:
+- The stale v5.1-era share image is retired and cache-busted; the hero is fuller and balanced on desktop and fills the viewport properly on mobile; CI stays green end-to-end (three consecutive green runs today).
