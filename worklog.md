@@ -1804,3 +1804,22 @@ Stage Summary:
 - Feature complete: custom room codes end-to-end with honest UX (live availability, no silent fallbacks).
 - First-paint JS cut by ~330KB raw / ~92KB gzip (-25%); framer-motion/cmdk/qrcode deferred to lazy chunks.
 - No backend changes needed (worker already supported it) — worker untouched.
+
+---
+Task ID: SESSION-2026-12-08f
+Agent: main (z.ai)
+Task: "There is so much free space in UI which doesn't look good" — mobile-first rhythm cleanup of the landing sections below the hero
+
+Work Log:
+- Context: user sent two Pixel 7 screenshots. VLM analysis quantified the complaints: ~1/3 of a viewport of pure black between HowItWorks card 03 and the use-cases eyebrow (py-16 + py-16 = 128px stacked section padding on phones); CTA banner button left-aligned with a large right void inside the panel + a dead band before the footer; footer rendered as 3 stretched single columns leaving the right half of every row empty.
+- Fixes (all landing components, mobile-first breakpoints; sm/lg untouched):
+  - Sections (HowItWorks / UseCases / FAQ / CtaBanner): py-16 → py-8 on phones (128px inter-section gap → 64px), sm:py-14 lg:py-16; heading mb-8 → mb-6 on phones.
+  - CtaBanner: panel p-8 → p-6 on phones, Create button w-full on <sm (kills the right-side void), gap-5 on mobile.
+  - Footer: brand block col-span-full, HELP + LEGAL share one row on phones (grid-cols-2 → footer height roughly halves, uses the empty half); legal icons top-aligned with the FIRST line when a long label wraps (items-start + mt-[3px] on the icon); bottom block mt-6/pt-5 on phones. 44px tap targets kept (py-2).
+  - Cards: p-6 → p-5 on phones (HowItWorks steps, UseCases), icon gap mb-4 → mb-3.
+  - Copy: rooms can now be created with a custom 4-12 char code, so "six characters" claims softened — hero "a six-character code — or one you pick yourself" (also advertises the feature), HowItWorks step 1 "or pick your own memorable one", interview "Share the code", CtaBanner "One short code".
+- Verification: build/tsc/eslint clean, 41/41 tests; local screenshots at 412x915, 375x667 and 1280x800 (no horizontal overflow anywhere: 412=412, 375=375, 1280=1280); VLM review round 1 flagged footer icon wrap + loose rhythm → fixed; round 2: mobile PASS ×3, desktop initially FAILED as a capture artifact — a stitched full-page screenshot doesn't scroll through the page, so IntersectionObserver-revealed sections stay opacity:0 (real scrolling users trigger the reveals; verified 8/8 revealed after stepwise scroll). Round 3 after the fixes: desktop PASS, mobile PASS, before/after comparison vs the user's own screenshot: SHIP.
+- Live: pushed 74d0f43, CI #144 (run 48092457405) green; deploy verified via prerendered HTML ("or one you pick yourself" + py-8 classes live); live smoke on Pixel 7 viewport: 8 sections, no overflow; create-room dialog opens on production with the custom-code field + dice; typed MOBCHECK in the custom field → live relay feedback "MOBCHECK is free".
+
+Stage Summary:
+- The dead-space complaints from the user's screenshots are fixed and live: sections sit 64px apart on phones instead of 128px, the CTA button fills the card width, the footer is compact 2-column on phones, and the copy now mentions custom codes. CI green, deploy verified.
