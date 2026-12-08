@@ -26,6 +26,7 @@
 
 import * as Y from "yjs";
 import { Awareness, encodeAwarenessUpdate, applyAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness.js";
+import { isValidCustomCode, randomRoomCode, sanitizeCustomCode } from "./roomcode";
 
 export const T_UPDATE = 0;
 export const T_AWARE = 1;
@@ -129,10 +130,12 @@ export function randToken(): string {
   return b64url(crypto.getRandomValues(new Uint8Array(32)));
 }
 
+/**
+ * Random room code from the unambiguous alphabet (re-exported so existing
+ * callers keep working; the implementation lives in ./roomcode).
+ */
 export function newRoomCode(): string {
-  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no ambiguous chars
-  const bytes = crypto.getRandomValues(new Uint8Array(6));
-  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+  return randomRoomCode(6);
 }
 
 /* --------------------------------------------------------------- crypto */
@@ -217,14 +220,31 @@ export type RoomResult =
  * Create a new room on the relay. Retries on code collisions (409).
  * The owner token is random, persisted by the caller (localStorage),
  * and never shared with peers.
+ *
+ * With `opts.code` (custom code) the behaviour differs on purpose:
+ *   - the code is sanitized/validated locally before any network round-trip;
+ *   - a 409 (taken) is FINAL — the caller is told the code is in use so the
+ *     user can pick another one. Silently swapping in a random code would
+ *     defeat the whole point of choosing a memorable code.
  */
 export async function createRoom(
   host: string,
   opts: { password?: string; ttl?: string; code?: string },
 ): Promise<RoomResult> {
   const owner = randToken();
+  let custom: string | null = null;
+  if (opts.code !== undefined) {
+    custom = sanitizeCustomCode(opts.code);
+    if (!isValidCustomCode(custom)) {
+      return {
+        ok: false,
+        reason: "bad",
+        detail: `custom code must be 4–12 letters/digits (got "${opts.code.slice(0, 24)}")`,
+      };
+    }
+  }
   for (let attempt = 0; attempt < 6; attempt++) {
-    const code = attempt === 0 && opts.code ? opts.code.toUpperCase() : newRoomCode();
+    const code = attempt === 0 && custom ? custom : newRoomCode();
     const keys = await deriveRoomKeys(code, opts.password || "");
     const p = new URLSearchParams({
       create: "1", excl: "1", a: keys.auth, o: owner,
@@ -234,7 +254,12 @@ export async function createRoom(
 
     const res = await http(host, `/room/${code}?${p.toString()}`, { method: "POST" });
     if (!res) return { ok: false, reason: "network" };
-    if (res.status === 409) continue; // code taken — try another
+    if (res.status === 409) {
+      // A requested custom code that is taken is a user decision to make,
+      // not something to paper over with a random fallback.
+      if (custom) return { ok: false, reason: "collision", detail: "code taken" };
+      continue; // random code collided — try another
+    }
     if (res.status === 429) return { ok: false, reason: "busy" };
     if (res.status !== 426) {
       let detail = "";

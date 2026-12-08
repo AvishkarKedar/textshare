@@ -3,22 +3,45 @@
 /**
  * Room entry dialog — the real create/join flow.
  *
- * create: optional password + TTL → PBKDF2 (600k rounds) → AES-GCM key +
- * relay auth token → room reserved on the relay (POST /room/:code?create=1).
+ * create: optional custom code + optional password + TTL → PBKDF2 (600k
+ * rounds) → AES-GCM key + relay auth token → room reserved on the relay
+ * (POST /room/:code?create=1). A taken custom code is reported back to the
+ * user instead of being silently swapped for a random one.
  * join: password (if the room has one) → same derivation → verified by the
  * relay (403 on mismatch). Wrong passwords fail with a real server check.
  */
 
-import { useEffect } from "react";
-import { Loader2, X, Lock, Timer, Shield, User, Tag } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Loader2, X, Lock, Timer, Shield, User, Tag, Dices, Check, AlertTriangle } from "lucide-react";
 import { useAnon } from "@/lib/store";
-import { PBKDF2_ROUNDS } from "@/lib/relay";
+import { PBKDF2_ROUNDS, roomInfoWithFailover } from "@/lib/relay";
 import { NAME_MAX } from "@/lib/identity";
+import { CODE_MAX, isValidCustomCode, randomRoomCode } from "@/lib/roomcode";
 
 export function RoomEntryDialog() {
   const s = useAnon();
   const open = s.entryMode !== null;
   const mode = s.entryMode;
+
+  // Debounced availability check for the custom code. Purely advisory: the
+  // relay remains the authority (a room can expire or appear between the
+  // check and submit, and submit still gets a definitive 409).
+  const [check, setCheck] = useState<"idle" | "checking" | "taken" | "free">("idle");
+  const checkSeq = useRef(0);
+  const code = s.entryCustomCode;
+  useEffect(() => {
+    if (mode !== "create" || !code) { setCheck("idle"); return; }
+    if (!isValidCustomCode(code)) { setCheck("idle"); return; }
+    setCheck("checking");
+    const seq = ++checkSeq.current;
+    const t = setTimeout(async () => {
+      const found = await roomInfoWithFailover(code);
+      if (seq !== checkSeq.current) return; // a newer edit superseded this check
+      // Relay unreachable → stay silent; the definitive verdict comes on submit.
+      setCheck(!found ? "idle" : found.info.exists ? "taken" : "free");
+    }, 400);
+    return () => clearTimeout(t);
+  }, [code, mode]);
 
   useEffect(() => {
     if (!open) return;
@@ -127,6 +150,84 @@ export function RoomEntryDialog() {
                 >
                   {s.bootError}
                 </p>
+              )}
+            </label>
+          )}
+
+          {/* custom room code — optional. Empty = random 6-character code
+             (the default). Typing one reserves it for this room; friends can
+             then type a memorable word instead of transcribing randomness. */}
+          {isCreate && (
+            <label className="flex flex-col gap-1.5">
+              <span className="anon-mono inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider anon-dim">
+                <Tag className="h-3 w-3" />
+                room code (optional)
+              </span>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={s.entryCustomCode}
+                  onChange={(e) => s.setEntryCustomCode(e.target.value)}
+                  placeholder="random"
+                  maxLength={CODE_MAX}
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  inputMode="text"
+                  disabled={s.booting}
+                  aria-label="Custom room code"
+                  aria-invalid={check === "taken" ? true : undefined}
+                  className="anon-mono h-10 min-w-0 flex-1 bg-[var(--anon-bg)] hairline px-3 text-sm uppercase tracking-wider outline-none focus:border-[var(--anon-accent)] disabled:opacity-50"
+                  style={
+                    check === "taken"
+                      ? { borderColor: "var(--anon-danger)" }
+                      : check === "free"
+                        ? { borderColor: "var(--anon-ok)" }
+                        : undefined
+                  }
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    s.setEntryCustomCode(randomRoomCode(6));
+                  }}
+                  disabled={s.booting}
+                  title="Use a random code"
+                  aria-label="Generate a random code"
+                  className="anon-mono hairline inline-flex h-10 w-10 shrink-0 items-center justify-center bg-[var(--anon-raise)] text-xs anon-mut transition-colors hover:anon-fg hover:border-[var(--anon-mut)] disabled:opacity-50"
+                >
+                  <Dices className="h-4 w-4" />
+                </button>
+              </div>
+              {/* live feedback: length check first, then relay availability */}
+              {code !== "" && !isValidCustomCode(code) ? (
+                <span className="anon-mono text-[9.5px]" style={{ color: "var(--anon-warn)" }}>
+                  4–12 letters or digits (A–Z, 0–9) — {code.length < 4 ? `add ${4 - code.length} more` : `${code.length - CODE_MAX} over`}
+                </span>
+              ) : check === "taken" ? (
+                <span
+                  role="status"
+                  className="anon-mono inline-flex items-center gap-1 text-[9.5px]"
+                  style={{ color: "var(--anon-danger)" }}
+                >
+                  <AlertTriangle className="h-3 w-3" /> {code} is already in use — pick another
+                </span>
+              ) : check === "free" ? (
+                <span
+                  role="status"
+                  className="anon-mono inline-flex items-center gap-1 text-[9.5px]"
+                  style={{ color: "var(--anon-ok)" }}
+                >
+                  <Check className="h-3 w-3" /> {code} is free
+                </span>
+              ) : check === "checking" ? (
+                <span className="anon-mono inline-flex items-center gap-1 text-[9.5px] anon-dim">
+                  <Loader2 className="h-3 w-3 animate-spin" /> checking {code}…
+                </span>
+              ) : (
+                <span className="anon-mono text-[9.5px] anon-dim">
+                  leave empty for a random 6-character code
+                </span>
               )}
             </label>
           )}

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ChevronDown, Search } from "lucide-react";
 import { useAnon } from "@/lib/store";
 import { toast } from "sonner";
-import { FAQ_DATA } from "@/components/palette/FaqModal";
+import { FAQ_DATA } from "@/lib/faq-data";
 
 /** Curated subset shown inline; the full set lives in the searchable modal. */
 const INLINE_FAQS = FAQ_DATA.filter((f) =>

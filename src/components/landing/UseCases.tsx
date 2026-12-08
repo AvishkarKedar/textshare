@@ -1,7 +1,7 @@
 "use client";
 
 import { Code2, Users, FileCode2 } from "lucide-react";
-import { motion } from "framer-motion";
+import { Reveal } from "./Reveal";
 
 const USE_CASES = [
   {
@@ -40,12 +40,9 @@ export function UseCases() {
         {USE_CASES.map((u, i) => {
           const Icon = u.icon;
           return (
-            <motion.div
+            <Reveal
               key={u.title}
-              initial={{ opacity: 0, y: 16 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.35, delay: i * 0.08 }}
+              delay={i * 0.08}
               className="group relative hairline anon-panel p-6 transition-all hover:bg-[var(--anon-raise)] hover:border-[var(--anon-line2)]"
             >
               <div
@@ -60,7 +57,7 @@ export function UseCases() {
                 className="absolute inset-x-0 bottom-0 h-px opacity-0 transition-opacity group-hover:opacity-100"
                 style={{ background: u.accent }}
               />
-            </motion.div>
+            </Reveal>
           );
         })}
         </div>

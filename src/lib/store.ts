@@ -28,6 +28,7 @@ import {
 import { guestHandle, sanitizeName, isNamed } from "./identity";
 import { detectLanguage, extToLang } from "./detect";
 import { COMPILER_ENABLED } from "./flags";
+import { isValidCustomCode, randomRoomCode, sanitizeCustomCode } from "./roomcode";
 
 export type View = "landing" | "editor";
 export type { RoomExistsInfo, RoomStateFrame, ConnState };
@@ -307,6 +308,8 @@ interface AnonState {
   entryName: string;
   /** Room name typed into the create dialog — required; becomes the room title everyone sees. */
   entryRoomName: string;
+  /** Optional custom room code typed into the create dialog — empty = random code. */
+  entryCustomCode: string;
   booting: boolean;
   bootError: string;
 
@@ -506,6 +509,7 @@ interface AnonState {
   setEntryPassword: (p: string) => void;
   setEntryTtl: (t: "10m" | "1h" | "24h") => void;
   setEntryRoomName: (n: string) => void;
+  setEntryCustomCode: (c: string) => void;
   setEntryName: (n: string) => void;
   submitEntry: () => Promise<void>;
 
@@ -669,11 +673,7 @@ function describeRoomError(res: { ok: false; reason: string; status?: number; de
 }
 
 function makeRoomCode(): string {
-
-  const AL = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-  let s = "";
-  for (let i = 0; i < 6; i++) s += AL[Math.floor(Math.random() * AL.length)];
-  return s;
+  return randomRoomCode(6);
 }
 
 // ---------- generative UI templates ----------
@@ -846,6 +846,7 @@ export const useAnon = create<AnonState>()(
       entryTtl: "1h",
       entryName: "",
       entryRoomName: "",
+      entryCustomCode: "",
       booting: false,
       bootError: "",
 
@@ -970,6 +971,7 @@ export const useAnon = create<AnonState>()(
           entryTtl: "1h",
           entryName: isNamed(get().displayName) ? get().displayName : "",
           entryRoomName: "",
+          entryCustomCode: "",
           bootError: "",
         }),
 
@@ -1018,12 +1020,14 @@ export const useAnon = create<AnonState>()(
       },
 
       closeEntry: () =>
-        set({ entryMode: null, entryInfo: null, entryPassword: "", entryRoomName: "", bootError: "", booting: false }),
+        set({ entryMode: null, entryInfo: null, entryPassword: "", entryRoomName: "", entryCustomCode: "", bootError: "", booting: false }),
 
       setEntryPassword: (p) => set({ entryPassword: p }),
       setEntryTtl: (t) => set({ entryTtl: t }),
       setEntryName: (n) => set({ entryName: n }),
       setEntryRoomName: (n) => set({ entryRoomName: n }),
+      /** Normalizes while typing: uppercase, alphanumerics only, capped at 12. */
+      setEntryCustomCode: (c) => set({ entryCustomCode: sanitizeCustomCode(c) }),
 
       submitEntry: async () => {
         const s = get();
@@ -1048,11 +1052,33 @@ export const useAnon = create<AnonState>()(
               set({ booting: false, bootError: "Name your room — everyone in it sees the name in the header." });
               return;
             }
+            // Custom code (optional): normalize first, then validate against
+            // the same 4–12 A–Z0–9 rule the relay enforces. The store field is
+            // already sanitized on each keystroke; this is the belt-and-braces
+            // check for programmatic callers (e.g. ⌘K command flows).
+            const customCode = sanitizeCustomCode(s.entryCustomCode);
+            if (s.entryCustomCode.trim() !== "" && !isValidCustomCode(customCode)) {
+              set({
+                booting: false,
+                bootError: `"${customCode || s.entryCustomCode.slice(0, 24)}" is not a valid code — use 4–12 letters and digits (A–Z, 0–9).`,
+              });
+              return;
+            }
             const res = await relayCreateRoomFO({
               password: s.entryPassword,
               ttl: s.entryTtl,
+              code: customCode || undefined,
             });
             if (!res.ok) {
+              // A taken custom code needs a decision from the user, not a
+              // generic "try again" — name the code so they can pick another.
+              if (res.reason === "collision" && customCode) {
+                set({
+                  booting: false,
+                  bootError: `The code ${customCode} is already in use. Try another one — or clear the field for a random code.`,
+                });
+                return;
+              }
               set({ booting: false, bootError: describeRoomError(res) });
               return;
             }
@@ -1076,7 +1102,7 @@ export const useAnon = create<AnonState>()(
               hasPassword: !!s.entryPassword,
               isOwner: true,
             });
-            set({ entryMode: null, entryPassword: "", entryRoomName: "", booting: false });
+            set({ entryMode: null, entryPassword: "", entryRoomName: "", entryCustomCode: "", booting: false });
             return;
           }
 

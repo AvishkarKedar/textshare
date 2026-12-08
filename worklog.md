@@ -1771,3 +1771,36 @@ Work Log:
 
 Stage Summary:
 - The stale v5.1-era share image is retired and cache-busted; the hero is fuller and balanced on desktop and fills the viewport properly on mobile; CI stays green end-to-end (three consecutive green runs today).
+
+---
+Task ID: SESSION-2026-12-08e
+Agent: main (z.ai)
+Task: (1) Create rooms with a CUSTOM code (user-chosen, memorable) + (2) bundle/runtime optimization
+
+Work Log:
+- Discovery: the relay already accepts ANY 4-12 char A-Z0-9 code (worker CODE_RE) — the feature gap was entirely client-side: no UI, no validation, and createRoom() silently fell back to a RANDOM code on 409.
+
+Feature (custom room codes):
+- NEW src/lib/roomcode.ts — the single client source of truth: CODE_ALPHABET (unambiguous, no I/L/O/0/1), CODE_MIN/CODE_MAX (4/12, relay parity), sanitizeCustomCode (uppercase + strip non-alphanumerics, path-injection safe), isValidCustomCode (full A-Z0-9 incl. ambiguous chars, unlike random codes), randomRoomCode (rejection-sampled, no modulo bias). Dependency-free → unit-testable.
+- tests/roomcode.test.ts — 9 tests: sanitize (junk/path metachars), relay-parity validation, random alphabet + randomness + custom lengths. (Two of my first draft test expectations were wrong, not the code — fixed.)
+- relay.ts createRoom: custom code is sanitized/validated locally BEFORE any network call (reason "bad"); a 409 on a custom code is now FINAL (reason "collision") instead of silently swapping in a random code — choosing a memorable code only makes sense if the user is told when it's taken.
+- store.ts: entryCustomCode state (normalized on every keystroke), belt-and-braces validation in submitEntry, specific "The code X is already in use" error (distinct from the generic collision message), full reset in open/close/success paths. makeRoomCode() now delegates to randomRoomCode().
+- RoomEntryDialog: new "room code (optional)" field — dice button (random unambiguous 6-char), live length feedback ("add 2 more" / "2 over"), DEBOUNCED (400ms, superseded-check) relay availability check: "TOKYO26 is free" (green) / "already in use — pick another" (red border + warning). Server stays the authority; submit still hits the definitive 409.
+- Hero join input upgraded to relay parity: 4-12 chars (was exactly 6 from the unambiguous alphabet) — REQUIRED so people can actually join custom-code rooms; adaptive letter-spacing (0.3em → 0.1em as the code grows) keeps the field width stable; removed dead randomCode(). URL hash prefill accepts 4-12.
+- E2E verified against the REAL relay via wrangler pages dev + agent-browser: created TOKYO26 (7 chars, hyphen stripped, auto-uppercased) → room live on the relay with 1 peer; availability badge flips correctly; second create attempt on TOKYO26 → "already in use" inline + server-verified error, dialog stays open; joined TOKYO26 from the hero input; dice generated KKUJGW.
+
+Optimization (first-paint bundle: 1235KB raw / 372KB gzip → 904KB raw / 280KB gzip, -25% over the wire; measured by rebuilding the stashed baseline):
+- Root cause chain: landing FAQ.tsx imported FAQ_DATA from palette/FaqModal.tsx which imports framer-motion at module level → the whole 100KB+ library was in EVERY first paint.
+- Extracted src/lib/faq-data.ts (data-only, dependency-free) — imported by both FAQ.tsx (landing) and FaqModal.tsx (lazy overlay).
+- De-framered the landing: Reveal.tsx now uses IntersectionObserver + CSS classes (.reveal/.reveal-in in globals.css, identical cubic-bezier/timing); Hero entrance → .anim-hero-in CSS keyframe twin; UseCases → reuses Reveal with stagger delays. Reduced-motion is honored by the existing global media block; no-JS/no-IO never hide content (first render emits plain children).
+- page.tsx: ALL framer-dependent overlays + the editor AppShell are now next/dynamic (ssr:false, loading:null — they render null when closed anyway). framer-motion, cmdk, and qrcode.react are GONE from first paint (verified by scanning emitted chunks for motionComponentSymbol / library internals).
+- Idle warm-up: on requestIdleCallback (or 1.8s fallback) the browser prefetches the chunks 99% of users need next — AppShell + the 6 common overlays — so entering a room / ⌘K never waits on a fetch.
+- Runtime fix in page.tsx: the root subscribed bare useAnon() → the entire overlay tree re-rendered on EVERY store write (peer cursors, awareness frames, chat, notifications). Root now subscribes ONLY to `view`; all handlers read useAnon.getState() at event time (fresher AND cheaper — listener registered once, not per store change).
+- Landing dead code removed (randomCode). ESLint quirk hit: a JSX comment starting with the word "global" (`/* global overlays … */`) is parsed by ESLint as a globals directive — reworded to "app-wide overlays".
+
+Verification: tsc clean, ESLint clean, 41/41 tests (9 new), build green, worker wrangler dry-run green. E2E: landing full render (all headings in a11y tree), create-with-custom-code, collision, join, dice, editor typing — zero page errors.
+
+Stage Summary:
+- Feature complete: custom room codes end-to-end with honest UX (live availability, no silent fallbacks).
+- First-paint JS cut by ~330KB raw / ~92KB gzip (-25%); framer-motion/cmdk/qrcode deferred to lazy chunks.
+- No backend changes needed (worker already supported it) — worker untouched.

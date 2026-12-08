@@ -3,15 +3,8 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Shield, Timer, UserX, Loader2 } from "lucide-react";
 import { useAnon } from "@/lib/store";
-import { motion } from "framer-motion";
 import { DemoCard } from "./DemoCard";
-
-const AL = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-function randomCode() {
-  let s = "";
-  for (let i = 0; i < 6; i++) s += AL[Math.floor(Math.random() * AL.length)];
-  return s;
-}
+import { CODE_MAX, CODE_MIN, isValidCustomCode, sanitizeCustomCode } from "@/lib/roomcode";
 
 export function Hero() {
   const openEntryCreate = useAnon((s) => s.openEntryCreate);
@@ -26,7 +19,7 @@ export function Hero() {
   // Prefill from #CODE in the URL (share links / rejoin).
   useEffect(() => {
     const hash = window.location.hash.replace(/^#/, "").toUpperCase();
-    if (/^[A-Z0-9]{6}$/.test(hash)) setCode(hash);
+    if (isValidCustomCode(hash)) setCode(hash);
   }, []);
 
   function handleCreate() {
@@ -36,13 +29,15 @@ export function Hero() {
 
   async function handleJoin(e: React.FormEvent) {
     e.preventDefault();
-    const c = code.trim().toUpperCase();
+    const c = sanitizeCustomCode(code);
     if (!c) {
-      setErr("Enter a 6-character room code.");
+      setErr("Enter a room code.");
       return;
     }
-    if (c.length !== 6 || ![...c].every((ch) => AL.includes(ch))) {
-      setErr("Codes are 6 characters: 2–9 and A–Z (no 0/O/1/I).");
+    // Same rule the relay enforces (worker CODE_RE): 4–12 letters/digits.
+    // Custom-created rooms can be longer than the random 6-character codes.
+    if (!isValidCustomCode(c)) {
+      setErr(`Codes are ${CODE_MIN}–${CODE_MAX} letters and digits (A–Z, 0–9).`);
       return;
     }
     setErr("");
@@ -128,14 +123,17 @@ export function Hero() {
             <form onSubmit={handleJoin} className="flex items-stretch gap-2">
               <input
                 value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase())}
-                placeholder="ABC123"
-                maxLength={6}
+                onChange={(e) => setCode(sanitizeCustomCode(e.target.value))}
+                placeholder="e.g. ABC123"
+                maxLength={CODE_MAX}
                 spellCheck={false}
                 autoCapitalize="characters"
                 autoComplete="off"
                 aria-label="Room code"
-                className="anon-mono h-12 min-w-0 flex-1 bg-[var(--anon-panel)] px-3 text-center text-lg tracking-[0.3em] uppercase hairline outline-none focus:border-[var(--anon-accent)] sm:w-44 sm:flex-none"
+                /* longer custom codes (up to 12) tighten their letter-spacing
+                   so the field keeps its width on sm+ screens */
+                style={{ letterSpacing: code.length > 8 ? "0.1em" : code.length > 6 ? "0.18em" : "0.3em" }}
+                className="anon-mono h-12 min-w-0 flex-1 bg-[var(--anon-panel)] px-3 text-center text-lg uppercase hairline outline-none focus:border-[var(--anon-accent)] sm:w-52 sm:flex-none"
               />
               <button
                 type="submit"
@@ -170,15 +168,11 @@ export function Hero() {
           </div>
         </div>
 
-        {/* right: animated demo card — enters once, no perpetual motion */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: [0.22, 0.61, 0.36, 1] }}
-          className="relative lg:self-center"
-        >
+        {/* right: animated demo card — enters once, no perpetual motion.
+            CSS twin of the old framer-motion entrance (globals.css). */}
+        <div className="anim-hero-in relative lg:self-center">
           <DemoCard />
-        </motion.div>
+        </div>
       </div>
     </section>
   );
