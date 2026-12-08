@@ -1693,3 +1693,25 @@ Work Log:
 Stage Summary:
 - The app is Cloudflare-only: the Worker is the sole relay, every VPS reference (code, scripts, admin, source, docs) is gone, and the proxy actively refuses the retired hosts.
 - Remaining owner action (now critical): dashboard → textshare-sync → Settings → Build → Deploy command = `npx wrangler deploy`.
+
+---
+Task ID: SESSION-2026-12-08
+Agent: main (z.ai)
+Task: Implement the inspected improvements: per-visitor rate limiting, worker stats, dependency pruning, gate/CI hardening, CSP tightening; update docs; make it good
+
+Work Log:
+- Sandbox recycle guard: local clone was 18 commits behind again with the WIP worker edit on a stale base — saved patch, reset, ff-merged to 9d6ccdb, re-applied the worker changes cleanly.
+- Per-visitor rate limiting (P1): proxy forwards the real client IP (x-client-ip from CF-Connecting-IP) + authenticating x-proxy-auth; Worker clientIpOf() (constEq timing-safe) keys all three limiter sites on it. Without PROXY_AUTH_KEY on BOTH sides the relay ignores the headers — shared-bucket behavior, zero downtime to enable. Spoof-resistance unit-tested (client-supplied x-client-ip never forwarded).
+- Worker /health/stats (P5): uptime (lazy anchor — Date.now() is frozen at module scope on Workers, first attempt reported epoch seconds, fixed and live) + activeRooms from the Registry DO. status.ts + StatusModal now per-field honest: peers/chunks render n/a, never fake zeros.
+- Dependency prune (P2/P9): 79 → 27 packages, node_modules 1.1G → 597M. Removed all never-imported runtime deps (radix except toast, dnd-kit, hookform, tanstack, recharts, date-fns, uuid, vaul, next-intl, react-markdown, day-picker, embla, input-otp, @reactuses, lib0, z-ai-web-dev-sdk, socket.io(+client), react-hook-form) + the dead prisma chain (src/lib/db.ts, prisma/, db:* scripts, prisma generate from build) + mini-services/anonshare-sync (+ sync script, tsx, bun-types). Overrides (deepmerge-ts, effect) deleted — audit stays 0 without them. Clean reinstall regenerated the lockfile (old stale node_modules had caused a false peer conflict; rm -rf node_modules fixed it).
+- Gates (P3): tsconfig now includes functions/ — tsc --noEmit and next build type-check the Pages Functions (previously never type-checked). CI adds eslint, npm audit --audit-level=high, worker deploy dry-run.
+- CSP (P6): connect-src tightened from 'https: wss:' to 'self' + the Worker origin (https + wss).
+- tests/proxy.test.ts (P7): 12 unit tests — SSRF allowlist, forward-header policy, per-IP injection + spoofing, methods, 404/405/502, content-type passthrough. Suite now 32.
+- Gates: tsc 0 (src+functions) · vitest 32/32 · eslint 0 · next build clean · wrangler dry-run 53.45 KiB · live protocol E2E 10/10.
+- Pushed 49790f2 + uptime fix 9939f17. Worker auto-deployed both (~90 s) — /health/stats live and correct, uptime honest. PAGES DID NOT DEPLOY: production still serves 37e04ba (old CSP, old status shape) after 40+ min; a fresh-clone npm ci + npm run build passes, so the failure is dashboard-side (most likely a stale build command referencing prisma). Filed as pending.md P0 with the fix. Old status.ts + new Worker already gives correct activeRooms/uptime.
+- Admin CORS regression found during inspection and fixed earlier (9d6ccdb): admincode.avishkarkedar.com origin now allowed, verified live.
+
+Stage Summary:
+- Improvements 1,2,3,4,5,6,7,9 from the 2026-11-27 inspection are implemented, gated, and pushed; item 8 (DO WebSocket hibernation) deliberately deferred as a larger architectural change.
+- Worker improvements are LIVE (per-IP keying armed, /health/stats, admin CORS). Pages-side improvements (CSP, per-field status, pruned client bundle) are in the repo, verified by gates, waiting on the Pages build issue in pending.md P0.
+- PROXY_AUTH_KEY setup (both sides) is the single owner action to activate per-visitor rate limiting.

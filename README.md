@@ -419,6 +419,13 @@ npm run build   # prisma generate + next build (static export to dist/)
   Markdown/SQL signatures), extension ↔ language mapping, shortcut and slash
   command registries (unique keys, live features only), identity helpers
   (name sanitisation, guest handle shape, rejecting the legacy "you").
+- `proxy.test.ts` — the same-origin relay proxy (functions/api/relay/[[path]].ts):
+  SSRF allowlist, forwarded-header policy (cookies never reach the relay),
+  per-visitor rate-limit header injection (x-client-ip / x-proxy-auth) and
+  spoof-resistance, method/405/404/502 handling.
+
+`functions/` is part of the root tsconfig, so `tsc --noEmit` and `next build`
+type-check the Pages Functions too.
 
 **Live verification scripts** (`node scripts/<name>.mjs`, Node 18+, run
 against production — see `scripts/README.md` for expected green counts):
@@ -489,9 +496,11 @@ reviews.
 Per room: 60 WebSocket connections, 120 messages/second, 256 KB per frame,
 5 MB of room log before compaction. Per IP per minute: 300 general requests,
 20 room creates, 8 failed auth attempts — all four ceilings adjustable at
-runtime from the admin dashboard. Encrypted file storage: 400 chunks per
-file, 32 files per room. Runner limits are listed under
-[The code runner](#the-code-runner).
+runtime from the admin dashboard. Rate limits key per visitor when
+`PROXY_AUTH_KEY` is set on both the Pages project and the Worker (see
+`pending.md`); without it all proxied traffic shares one bucket. Encrypted
+file storage: 400 chunks per file, 32 files per room. Runner limits are listed
+under [The code runner](#the-code-runner).
 
 ---
 

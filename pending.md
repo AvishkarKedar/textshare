@@ -3,27 +3,45 @@
 Shared task list for **Avishkar (owner)** and **the agent (Super Z)**.
 Anything done gets moved to the bottom "Completed" section (or deleted) — never silently.
 
-**Last updated:** 2026-11-27 (VPS relay decommissioned — the Cloudflare Worker is the sole relay)
-**Live state at last check:** `code.avishkarkedar.com` live (`code.avishkark.in` 301s there) · Worker relay healthy, protocol E2E 10/10 · VPS relay removed from the repo; the same-origin proxy refuses it (403)
+**Last updated:** 2026-12-08 (hardening pass: per-visitor rate limiting, worker stats, deps pruned 79→27)
+**Live state at last check:** `code.avishkarkedar.com` live on the last successful Pages deploy (`37e04ba`) · Worker relay healthy and auto-deploying (uptime/activeRooms live) · protocol E2E 10/10 · `npm audit` 0
 
 ---
 
-## P0 (owner, dashboard — now CRITICAL): Workers Builds Deploy command must be `npx wrangler deploy`
+## P0 (owner, ~2 min): the last two Pages deploys (49790f2, 9939f17) are NOT live — check the Pages build
 
-The VPS relay was decommissioned on 2026-11-27 and removed from the repo. The Cloudflare
-Worker `textshare-sync` is now the **only** relay, so its build pipeline must work.
+`code.avishkarkedar.com` still serves the `37e04ba` build (old CSP header, old status shape) even
+though the Worker auto-deployed the same pushes fine. The repo builds cleanly from a fresh clone:
+`git clone … && npm ci && npm run build` passes (verified twice, exit 0). Check
+**Workers & Pages → anonshare (Pages project) → Deployments** for a failed/queued build:
 
-The current Workers Builds config runs `npx wrangler deploy upload`, which fails every build with
-`The entry-point file at "upload" was not found` (wrangler parses `upload` as the entry-point
-path). Fix in the dashboard: **Workers & Pages → textshare-sync → Settings → Build →
-Deploy command → `npx wrangler deploy`** (Root directory `worker`). The repo side is valid
-(`wrangler.toml` → `main = "src/index.js"`; `wrangler deploy --dry-run` clean on 4.165).
-Until this is fixed the live Worker keeps running the older (healthy) build and the pending
-Worker changes in P2 stay undeployed. Validated locally with `npx wrangler deploy
---dry-run` under wrangler 4.153.0 (the version the CF build used) and 4.165.0 —
-clean ~51.8 KiB bundle, all three Durable Object bindings resolve. Root directory
-stays `worker/`; the build command can stay empty (plain-JS worker, no build step).
-After saving, **Retry deployment** (or push any commit).
+1. **Build command must be exactly `npm run build`** — NOT the old `prisma generate && next build`.
+   Prisma was removed from the repo (2026-12-08 dependency cleanup); a stale dashboard command
+   that still calls `prisma generate` fails instantly because prisma is no longer installed.
+2. Install command should be `npm install` (or leave empty); the lockfile is freshly regenerated
+   and `npm ci` also passes.
+3. Output directory stays `dist`; Node 20.x/22.x.
+
+If the deployment shows failed with a different error, paste the log into the chat. Everything
+else in the stack is verified live and healthy.
+
+---
+
+## P3 (owner, recommended, ~3 min): set PROXY_AUTH_KEY to enable per-visitor rate limiting
+
+Every relay REST call is proxied same-origin by the Pages Function, so the Worker sees the
+Pages egress IP for **all** visitors — one shared rate-limit bucket (300 requests/min,
+20 room creations/min for the entire site). The code is already live on both sides:
+the proxy now forwards the real client IP (`x-client-ip`) authenticated by `x-proxy-auth`, and
+the Worker keys all three limiter sites on it. To switch it on, set the SAME random value in
+BOTH places:
+
+1. **Pages** → anonshare project → Settings → Environment variables → `PROXY_AUTH_KEY` = `<random 32+ chars>`
+2. **Worker** → textshare-sync → Settings → Variables and Secrets → `PROXY_AUTH_KEY` = `<same value>`
+   (or `cd worker && npx wrangler secret put PROXY_AUTH_KEY`)
+
+Until both are set, the Worker (safely) ignores the forwarded IP and keeps the shared-bucket
+behavior. Visitors cannot spoof these headers — unit-tested in `tests/proxy.test.ts`.
 
 ---
 
@@ -55,21 +73,11 @@ PAT provided in chat and used to push. > **SECURITY REMINDER:** the classic toke
 
 ---
 
-## P2 (owner): Worker source changes waiting for the first successful Workers Builds deploy
+## P2 ~~(owner): Worker source changes waiting for the first successful Workers Builds deploy~~ ✅ RESOLVED 2026-11-27
 
-The Worker **source** in this repo has changes that are NOT live yet (the agent has no
-Cloudflare credentials in its sandbox — `wrangler whoami` = not authenticated). They ship with
-the same deploy as the P0 dashboard fix:
-
-1. `POST /run` answers an honest `runner_moved` 503 (execution moved to `/api/run` on Pages,
-   which runs on wandbox.org). The old message pointed at the terminated VPS.
-2. The `426 expected_websocket` body includes `ok: true` (purely cosmetic — the client checks
-   only the status).
-3. Ownerless-room promotion (M-21) and the wrangler 4.x toolchain bump.
-
-Manual alternative to Workers Builds: `cd worker && npx wrangler deploy` from a machine
-authenticated to the Cloudflare account. The signaling Worker already in production is healthy
-either way.
+The Workers Builds pipeline now deploys on every push to `main` (verified live: the `runner_moved`
+503, `ok:true` in the 426 body, the new `/health/stats` endpoint, and the admin CORS fix are all
+live; a push went from commit to live in ~90 s).
 
 ---
 
