@@ -436,8 +436,12 @@ against production — see `scripts/README.md` for expected green counts):
 | `e2e-live-sync.mjs` | the full sync protocol against the live Worker: create, two WSS peers, AES-GCM-sealed updates both ways, backlog replay, awareness, owner grant, chunk roundtrip + delete, wrong-password rejection, T_KILLED teardown |
 | `verify-room-ttl.mjs` | a room survives its TTL with zero peers and is then erased (long-running) |
 
-CI (`.github/workflows/ci.yml`) runs `npm install`, `npm test`, and
-`npm run build` on Node 22 for every push to `main` and every pull request.
+CI (`.github/workflows/ci.yml`) runs `npm ci`, `npm test`, `npm run lint`,
+`npm run build` (which type-checks `src/` and `functions/`),
+`npm audit --audit-level=high`, and a worker `wrangler deploy --dry-run`
+on Node 22 for every push to `main` and every pull request. If the build
+step ever fails, the diagnostics step prints the toolchain versions and
+native-binding state so the log alone explains it.
 
 ---
 

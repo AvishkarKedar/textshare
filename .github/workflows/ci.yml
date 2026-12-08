@@ -11,30 +11,56 @@ permissions:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      # v6 = Node 24 action runtime (v4 triggered the "Node.js 20 is
+      # deprecated" warning on every run). SHAs from the release tags.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
           cache: npm
-      - name: Install dependencies
-        # Using `npm install` (not `npm ci`) deliberately: `npm ci` hard-fails
-        # the whole pipeline the moment package.json and package-lock.json
-        # drift even slightly, which is exactly what broke this workflow
-        # (vitest was added to package.json without regenerating the lock
-        # file). `npm install` reconciles the lockfile instead of refusing
-        # to run, which is more resilient for this repo's workflow.
-        run: npm install
+      - name: Install dependencies (deterministic)
+        # `npm ci` installs exactly what package-lock.json pins — zero
+        # re-resolution, so no surprise versions can enter the tree.
+        #
+        # History: this step used `npm install` because `npm ci` hard-fails
+        # when package.json and the lockfile drift. The lockfile is now
+        # normalized to the npm-10 format (no `libc` fields), so it is
+        # accepted verbatim by BOTH Node 22's bundled npm 10 and npm 11 —
+        # the silent lockfile rewrites that caused the drift are gone.
+        run: npm ci
       - name: Run unit tests
         run: npm test
       - name: Lint
         run: npm run lint
       - name: Build (type-checks src/ + functions/)
         run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+      - name: Build failure diagnostics
+        # Only runs when an earlier step failed. Prints everything needed to
+        # diagnose a build failure from the log alone — no dashboard access
+        # required.
+        if: failure()
+        run: |
+          echo "node $(node -v) / npm $(npm -v)"
+          echo "--- lockfile drift after install (empty = healthy) ---"
+          git diff --stat -- package-lock.json worker/package-lock.json || true
+          echo "--- pinned toolchain ---"
+          npm ls next typescript eslint vitest --depth=0 || true
+          echo "--- native bindings (a MISSING entry breaks Turbopack) ---"
+          for p in @next/swc-linux-x64-gnu @next/safe-image-optimization-linux-x64-gnu lightningcss-linux-x64-gnu @tailwindcss/oxide-linux-x64-gnu; do
+            if [ -d "node_modules/$p" ]; then
+              echo "OK      $p $(node -p "require('./node_modules/$p/package.json').version")"
+            else
+              echo "MISSING $p"
+            fi
+          done
       - name: Audit (fail on high or critical)
         run: npm audit --audit-level=high
       - name: Worker deploy dry-run
         run: |
           cd worker
-          npm install
+          npm ci
           npx wrangler deploy --dry-run

@@ -1715,3 +1715,20 @@ Stage Summary:
 - Improvements 1,2,3,4,5,6,7,9 from the 2026-11-27 inspection are implemented, gated, and pushed; item 8 (DO WebSocket hibernation) deliberately deferred as a larger architectural change.
 - Worker improvements are LIVE (per-IP keying armed, /health/stats, admin CORS). Pages-side improvements (CSP, per-field status, pruned client bundle) are in the repo, verified by gates, waiting on the Pages build issue in pending.md P0.
 - PROXY_AUTH_KEY setup (both sides) is the single owner action to activate per-visitor rate limiting.
+
+---
+Task ID: SESSION-2026-12-08b
+Agent: main (z.ai)
+Task: User reported "many CI failed — review everything and fix everything"
+
+Work Log:
+- Synced to origin/main 19c52f8 (clean). Failing surface mapped via the GitHub API (unauthenticated from sandbox curl was rate-limited; api.github.com via fetch worked): CI runs #135/#136/#137 (49790f2, 9939f17, 19c52f8) all fail at the **Build** step (`npm run build`), exit 1, ~5 s in; test/lint/install steps green; Audit + worker dry-run skipped. The same commits' **Cloudflare Pages "textshare" builds also failed** (site stuck on 37e04ba), while textshare-admin Pages + Workers Builds stayed green.
+- Reproduction attempts that all PASSED locally (clean worktree, fresh install): npm 11 install, npm 10 install (regenerated tree), npm 10 `ci`, Node 22 build (node@22 via npx), Node 24 build, CI=true + GITHUB_ACTIONS env, 2-CPU taskset. Sandbox cannot reproduce the cloud failure → the difference had to be install-time nondeterminism on the runner.
+- Root cause found in the lockfile format: the 2026-12-08 prune had regenerated package-lock.json with **npm 11**, which records `libc` fields on optional platform packages. **npm 10 (bundled with CI's Node 22) does not understand them and silently rewrites the lockfile on every `npm install`, re-resolving the drifted entries against the live registry** — npm 11 (sandbox) leaves it untouched, which is why every local gate passed while clean cloud installs took a different path. Lockfile has been **normalized to the npm-10 format** (round-trip verified: npm 10 and npm 11 both leave it byte-identical; version set unchanged — zero version changes vs HEAD).
+- CI rewritten: `npm install` → **`npm ci`** (exact tree, no re-resolution; the old drift reason for `npm install` is fixed at the root), worker install → `npm ci` too; actions bumped to **checkout@v6 + setup-node@v6** with verified tag SHAs (kills the "Node.js 20 is deprecated" warning annotation); `timeout-minutes: 15`; `NEXT_TELEMETRY_DISABLED: 1` on the build; new **"Build failure diagnostics"** step (if: failure()) printing node/npm versions, lockfile drift, pinned toolchain, and native-binding presence so any future failure is readable from the log alone. `.nvmrc` (22) added — Cloudflare Pages honors it for the Pages build.
+- Gates on the exact new CI path: `npm ci` (npm 10 + npm 11) lockfile untouched · vitest 32/32 · eslint 0 · next build clean on Node 22 + 24 · audit 0 · worker `npm ci` + wrangler dry-run OK (DO bindings print, exit 0).
+- NOT PUSHED: no PAT in this session (all stored mentions are masked; push requires the owner to paste a fresh PAT or apply the patch by hand). Everything is committed locally + exported as a patch.
+
+Stage Summary:
+- CI failure diagnosed (npm-11 lockfile format vs npm-10 runner), fixed deterministically, and the workflow hardened; the same fix should also repair the Cloudflare Pages textshare build (same install path + fresh cache key), unless the Pages build command in the dashboard still references prisma — that 1-minute owner check stays in pending.md.
+- Standing rule for future agents recorded in AGENTS.md: never regenerate the root lockfile with npm 11; use `npx npm@10 install` so CI's npm 10 stays byte-compatible.
