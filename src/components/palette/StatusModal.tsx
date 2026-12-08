@@ -31,9 +31,9 @@ interface StatusData {
     statsAvailable?: boolean;
     uptime: number;
     uptimeHuman: string;
-    activeRooms: number;
-    connectedPeers: number;
-    storedFileChunks: number;
+    activeRooms: number | null;
+    connectedPeers: number | null;
+    storedFileChunks: number | null;
     sandbox?: string;
     memory: { rssMb?: number; heapUsedMb?: number } | null;
     runnerConcurrency: { activeRuns?: number; queuedRuns?: number; maxConcurrent?: number } | null;
@@ -129,15 +129,15 @@ export function StatusModal() {
                   <div className="anon-mono mb-2 text-[10px] uppercase tracking-wider anon-dim">live relay metrics (probed now)</div>
                   <div className={`grid gap-3 ${COMPILER_ENABLED ? "grid-cols-4" : "grid-cols-3"}`}>
                     <div>
-                      <div className="anon-mono text-lg anon-fg">{data.relay.statsAvailable === false ? "n/a" : data.relay.activeRooms}</div>
+                      <div className="anon-mono text-lg anon-fg">{typeof data.relay.activeRooms === "number" ? data.relay.activeRooms : "n/a"}</div>
                       <div className="anon-mono text-[10px] anon-dim">active rooms</div>
                     </div>
                     <div>
-                      <div className="anon-mono text-lg anon-fg">{data.relay.statsAvailable === false ? "n/a" : data.relay.connectedPeers}</div>
+                      <div className="anon-mono text-lg anon-fg">{typeof data.relay.connectedPeers === "number" ? data.relay.connectedPeers : "n/a"}</div>
                       <div className="anon-mono text-[10px] anon-dim">peers online</div>
                     </div>
                     <div>
-                      <div className="anon-mono text-lg anon-fg">{data.relay.statsAvailable === false ? "n/a" : data.relay.storedFileChunks}</div>
+                      <div className="anon-mono text-lg anon-fg">{typeof data.relay.storedFileChunks === "number" ? data.relay.storedFileChunks : "n/a"}</div>
                       <div className="anon-mono text-[10px] anon-dim">file chunks</div>
                     </div>
                     {COMPILER_ENABLED && (

@@ -105,9 +105,12 @@ export async function onRequestGet(): Promise<Response> {
         statsAvailable,
         uptime: stats?.uptime ?? 0,
         uptimeHuman: statsAvailable ? formatDuration((stats?.uptime ?? 0) * 1000) : "unknown",
-        activeRooms: stats?.activeRooms ?? 0,
-        connectedPeers: stats?.connectedPeers ?? 0,
-        storedFileChunks: stats?.storedFileChunks ?? 0,
+        // Per-field honesty: the Worker reports uptime + activeRooms; it does
+        // not track peers or chunks centrally, so those stay null and the UI
+        // renders "n/a" — never a fake zero.
+        activeRooms: typeof stats?.activeRooms === "number" ? stats.activeRooms : null,
+        connectedPeers: typeof stats?.connectedPeers === "number" ? stats.connectedPeers : null,
+        storedFileChunks: typeof stats?.storedFileChunks === "number" ? stats.storedFileChunks : null,
         memory: null,
         runnerConcurrency: null,
       },
@@ -121,7 +124,7 @@ export async function onRequestGet(): Promise<Response> {
       rooms: {
         maxConnections: MAX_CONNS_PER_ROOM,
         ttlOptions: ["10m", "1h", "24h"],
-        activeNow: stats?.activeRooms ?? 0,
+        activeNow: typeof stats?.activeRooms === "number" ? stats.activeRooms : 0,
       },
       runner: {
         // The relay executes nothing. Code execution (UI currently hidden

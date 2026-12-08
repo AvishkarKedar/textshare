@@ -22,15 +22,17 @@
 //   - Response body is passed through untouched with its content-type (JSON
 //     or file-chunk octet-stream), always no-store.
 //
-// Rate-limit note: the relay's per-IP limits (Limiter Durable Object) key on
-// CF-Connecting-IP as seen by the relay, which for proxied requests is the
-// Pages egress, not the browser's IP. Effective shared ceilings are therefore
-// IP_PER_MIN=300 / CREATE_PER_MIN=20 across all proxied traffic — the admin
-// dashboard can raise both at runtime if traffic ever justifies it.
+// Rate-limit note: without PROXY_AUTH_KEY every proxied request arrives at
+// the relay from the same Pages egress IP, collapsing all visitors into ONE
+// shared bucket (IP_PER_MIN=300 / CREATE_PER_MIN=20 for the whole site). The
+// headers injected below (x-client-ip + x-proxy-auth) let the relay bucket
+// per visitor instead — set the same PROXY_AUTH_KEY on both sides to enable
+// it (Pages env var + Worker secret); until then the relay ignores them.
 
 interface PagesContext {
   request: Request;
   params: { path?: string | string[] };
+  env?: { PROXY_AUTH_KEY?: string };
 }
 
 const ALLOWED_HOSTS = new Set([
@@ -88,6 +90,19 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
   }
+
+  // Per-visitor rate limiting: forward the REAL client IP, authenticated by
+  // a shared secret, so the relay buckets per visitor instead of per egress
+  // IP. Same value on BOTH sides, else the relay (safely) ignores them:
+  //   Pages → Settings → Environment variables → PROXY_AUTH_KEY = <random>
+  //   cd worker && npx wrangler secret put PROXY_AUTH_KEY
+  // Visitors cannot spoof these: client-supplied x-client-ip / x-proxy-auth
+  // never reach the forward-allowlist above, so both are dropped and the
+  // values here are entirely this function's own.
+  const clientIp = req.headers.get("CF-Connecting-IP");
+  if (clientIp) headers.set("x-client-ip", clientIp);
+  const proxyKey = context.env?.PROXY_AUTH_KEY;
+  if (proxyKey) headers.set("x-proxy-auth", String(proxyKey));
 
   // Manual AbortController (not AbortSignal.timeout — on the Cloudflare
   // Workers runtime that variant can surface a runtime-level 502 page

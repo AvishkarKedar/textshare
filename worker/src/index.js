@@ -191,6 +191,33 @@ function constEq(a, b) {
   return diff === 0
 }
 
+// Isolate start — /health/stats reports uptime from this anchor (Workers are
+// stateless; a fresh isolate honestly reports a small uptime, never a fake one).
+const START_TS = Date.now()
+
+/* The per-IP limiters key on the visitor IP. Direct hits carry Cloudflare's
+ * CF-Connecting-IP, but every request proxied through the Pages Function
+ * (functions/api/relay/[[path]].ts) arrives from the same Pages egress IP —
+ * collapsing ALL visitors into one shared rate-limit bucket. The proxy
+ * therefore forwards the REAL client IP in x-client-ip, authenticated by a
+ * shared secret (x-proxy-auth = PROXY_AUTH_KEY, set as a Pages env var AND a
+ * Worker secret). Unauthenticated or missing headers are ignored: without
+ * the secret pair the Worker keeps the plain CF-Connecting-IP behavior, so
+ * enabling the feature is a zero-downtime dashboard operation. Visitors
+ * cannot spoof it — the proxy's forward-allowlist drops unknown headers, and
+ * a direct call would still need the secret to match. */
+function clientIpOf(request, env) {
+  const key = env && env.PROXY_AUTH_KEY
+  if (key) {
+    const auth = request.headers.get('x-proxy-auth')
+    if (auth && constEq(auth, key)) {
+      const ip = (request.headers.get('x-client-ip') || '').trim()
+      if (ip) return 'p:' + ip
+    }
+  }
+  return request.headers.get('CF-Connecting-IP') || 'anon'
+}
+
 function frame(type, payload) {
   const body = payload ? new Uint8Array(payload) : null
   const out = new Uint8Array(1 + (body ? body.byteLength : 0))
@@ -599,7 +626,7 @@ export class Room {
         // on top of, not instead of, the generic per-IP limit already
         // enforced before this request ever reached a Room object.
         try {
-          const ip = request.headers.get('CF-Connecting-IP') || 'anon'
+          const ip = clientIpOf(request, this.env)
           const cfg = await getConfig(this.env)
           const cap = cfg.AUTH_PER_MIN
           const lim = this.env.LIMIT.get(this.env.LIMIT.idFromName(ip))
@@ -910,6 +937,28 @@ async function routeRequest(request, env) {
     return json({ ok: true, service: 'anonshare-sync', version: 4, runtime: 'cloudflare-worker' })
   }
 
+  // Live stats for the site's /api/status. activeRooms comes from the
+  // Registry Durable Object (pruned there); uptime is the current isolate's
+  // age. connectedPeers / storedFileChunks are not tracked centrally — they
+  // stay absent and the status UI renders "n/a" rather than a fake zero.
+  if (url.pathname === '/health/stats') {
+    let activeRooms = 0
+    try {
+      const registry = env.REGISTRY.get(env.REGISTRY.idFromName('global'))
+      const res = await registry.fetch('https://registry/list')
+      const body = await res.json()
+      activeRooms = Number(body.total) || 0
+    } catch (e) { /* report what we have — stats must never break /health */ }
+    return json({
+      ok: true,
+      service: 'anonshare-sync',
+      version: 4,
+      runtime: 'cloudflare-worker',
+      uptime: Math.max(0, Math.floor((Date.now() - START_TS) / 1000)),
+      activeRooms,
+    })
+  }
+
   /* ---------------------------------------------------- Code Execution */
   // This relay does NOT execute code — signaling only. Execution moved to
   // the Pages Function /api/run (wandbox.org public sandbox) in 2026-10
@@ -940,7 +989,7 @@ async function routeRequest(request, env) {
         detail: 'Set the ADMIN_PASSWORD secret (npx wrangler secret put ADMIN_PASSWORD) to enable the admin API',
       }, 503)
     }
-    const ip = request.headers.get('CF-Connecting-IP') || 'anon'
+    const ip = clientIpOf(request, env)
 
       if (url.pathname === '/admin/login' && request.method === 'POST') {
         let body
@@ -1021,7 +1070,7 @@ async function routeRequest(request, env) {
     const code = match[1].toUpperCase()
     if (!CODE_RE.test(code)) return json({ error: 'bad_code' }, 400)
 
-    const ip = request.headers.get('CF-Connecting-IP') || 'anon'
+    const ip = clientIpOf(request, env)
     const isCreate = url.searchParams.get('create') === '1'
     try {
       const cfg = await getConfig(env)
