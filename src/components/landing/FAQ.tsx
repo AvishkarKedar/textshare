@@ -17,8 +17,8 @@ export function FAQ() {
   const toggleFaq = useAnon((s) => s.toggleFaq);
   return (
     <section id="faq" className="hairline-t scroll-mt-12">
-      <div className="mx-auto max-w-7xl px-6 py-16">
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-[1fr_2fr]">
+      <div className="mx-auto max-w-7xl px-6 py-8 sm:py-14 lg:py-16">
+        <div className="grid grid-cols-1 gap-6 sm:gap-8 lg:grid-cols-[1fr_2fr] lg:gap-10">
           <div>
             <div className="anon-mono mb-2 text-xs uppercase tracking-wider anon-mut">
               faq

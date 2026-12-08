@@ -93,8 +93,9 @@ export function Hero() {
 
           <p className="max-w-xl anon-sans text-base leading-relaxed anon-mut sm:text-lg">
             Encrypted in your browser. Erased when you leave. No account, ever.
-            Your room is six characters — share the code, write together in real
-            time, and the relay never sees plaintext.
+            Your room is a six-character code — or one you pick yourself.
+            Share it, write together in real time, and the relay never sees
+            plaintext.
           </p>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">

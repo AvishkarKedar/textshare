@@ -13,7 +13,7 @@ const USE_CASES = [
   {
     icon: Code2,
     title: "Interview practice",
-    body: "Share a 6-character code over the call and solve the problem together in one room — live cursors, chat, and an instant encrypted snapshot of every attempt.",
+    body: "Share the code over the call and solve the problem together in one room — live cursors, chat, and an instant encrypted snapshot of every attempt.",
     accent: "var(--anon-ok)",
   },
   {
@@ -27,8 +27,8 @@ const USE_CASES = [
 export function UseCases() {
   return (
     <section className="hairline-t">
-      <div className="mx-auto max-w-7xl px-6 py-16">
-        <div className="mb-8">
+      <div className="mx-auto max-w-7xl px-6 py-8 sm:py-14 lg:py-16">
+        <div className="mb-6 sm:mb-8">
           <div className="anon-mono mb-2 text-xs uppercase tracking-wider anon-mut">
             what people use it for
           </div>
@@ -43,10 +43,10 @@ export function UseCases() {
             <Reveal
               key={u.title}
               delay={i * 0.08}
-              className="group relative hairline anon-panel p-6 transition-all hover:bg-[var(--anon-raise)] hover:border-[var(--anon-line2)]"
+              className="group relative hairline anon-panel p-5 sm:p-6 transition-all hover:bg-[var(--anon-raise)] hover:border-[var(--anon-line2)]"
             >
               <div
-                className="mb-4 inline-flex h-10 w-10 items-center justify-center hairline transition-transform group-hover:scale-110"
+                className="mb-3 inline-flex h-10 w-10 items-center justify-center hairline transition-transform group-hover:scale-110"
                 style={{ color: u.accent, borderColor: `color-mix(in srgb, ${u.accent} 25%, transparent)` }}
               >
                 <Icon className="h-5 w-5" />

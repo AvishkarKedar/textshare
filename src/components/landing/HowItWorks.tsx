@@ -4,12 +4,12 @@ const STEPS = [
   {
     n: "01",
     title: "Open a room",
-    body: "Click Create. A 6-character code is generated. Nothing about you is stored — not your email, not your IP beyond a 60-second rate-limit window.",
+    body: "Click Create. A 6-character code is generated — or pick your own memorable one. Nothing about you is stored: not your email, not your IP beyond a 60-second rate-limit window.",
   },
   {
     n: "02",
     title: "Share the code",
-    body: "Send the code (or a view-only link, or a QR for mobile). They type it in. Their browser derives the same AES-GCM key from the code — relay never sees it.",
+    body: "Send the code (or a view-only link, or a QR for mobile). They type it in. Their browser derives the same AES-GCM key from the code — the relay never sees it.",
   },
   {
     n: "03",
@@ -23,8 +23,8 @@ export function HowItWorks() {
     <section>
       {/* no hairline-t: the StatsStrip above already closes with hairline-b,
           so adding one here would double the border */}
-      <div className="mx-auto max-w-7xl px-6 py-16">
-        <div className="mb-8">
+      <div className="mx-auto max-w-7xl px-6 py-8 sm:py-14 lg:py-16">
+        <div className="mb-6 sm:mb-8">
           <div className="anon-mono mb-2 text-xs uppercase tracking-wider anon-mut">
             how it works
           </div>
@@ -34,7 +34,7 @@ export function HowItWorks() {
         </div>
         <ol className="grid grid-cols-1 gap-px bg-[var(--anon-line)] sm:grid-cols-3">
           {STEPS.map((s) => (
-            <li key={s.n} className="anon-raise p-6">
+            <li key={s.n} className="anon-raise p-5 sm:p-6">
               <div className="anon-mono mb-3 text-xs anon-accent">{s.n}</div>
               <h3 className="anon-sans mb-2 text-base font-medium">{s.title}</h3>
               <p className="anon-sans text-sm leading-relaxed anon-mut">{s.body}</p>

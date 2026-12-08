@@ -23,9 +23,12 @@ export function LandingFooter() {
 
   return (
     <footer className="mt-auto hairline-t anon-raise">
-      <div className="mx-auto max-w-7xl px-6 py-10">
-        <div className="grid grid-cols-1 gap-8 sm:grid-cols-3">
-          <div>
+      {/* mobile: brand block spans the width, help/legal share one row
+          (a 3-column single stack leaves the right half of every row
+          empty on phones); sm+ keeps the classic 3-column footer */}
+      <div className="mx-auto max-w-7xl px-6 py-8 sm:py-10">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3 sm:gap-10">
+          <div className="col-span-full sm:col-span-1">
             <div className="anon-mono mb-3 text-sm anon-fg">
               <span className="anon-accent">{'>'}</span> anonshare
             </div>
@@ -61,14 +64,17 @@ export function LandingFooter() {
               legal
             </div>
             <ul className="space-y-2 anon-sans text-sm anon-mut">
-              <li><button onClick={() => toggleSecurity()} className="hover:anon-fg inline-flex items-center gap-1 py-2 cursor-pointer"><Shield className="h-3 w-3" /> Security & Threat Model</button></li>
-              <li><button onClick={() => togglePrivacy()} className="hover:anon-fg inline-flex items-center gap-1 py-2 cursor-pointer"><FileText className="h-3 w-3" /> Privacy Policy</button></li>
-              <li><button onClick={() => toggleTerms()} className="hover:anon-fg inline-flex items-center gap-1 py-2 cursor-pointer"><FileText className="h-3 w-3" /> Terms of Service</button></li>
+              {/* py-2 + space-y-2 puts each link's tap center 44px apart on touch.
+                  items-start + pt-0.5 on the icon keeps it aligned with the
+                  FIRST line when a long label wraps on narrow screens. */}
+              <li><button onClick={() => toggleSecurity()} className="hover:anon-fg inline-flex items-start gap-1.5 py-2 text-left cursor-pointer"><Shield className="mt-[3px] h-3 w-3 flex-none" /> Security &amp; Threat Model</button></li>
+              <li><button onClick={() => togglePrivacy()} className="hover:anon-fg inline-flex items-start gap-1.5 py-2 text-left cursor-pointer"><FileText className="mt-[3px] h-3 w-3 flex-none" /> Privacy Policy</button></li>
+              <li><button onClick={() => toggleTerms()} className="hover:anon-fg inline-flex items-start gap-1.5 py-2 text-left cursor-pointer"><FileText className="mt-[3px] h-3 w-3 flex-none" /> Terms of Service</button></li>
             </ul>
           </div>
         </div>
 
-        <div className="hairline-t mt-8 flex flex-col items-start justify-between gap-2 pt-6 sm:flex-row sm:items-center">
+        <div className="hairline-t mt-6 flex flex-col items-start justify-between gap-2 pt-5 sm:mt-8 sm:flex-row sm:items-center sm:pt-6">
           <p className="anon-mono text-[11px] anon-mut">
             © {new Date().getFullYear()} anonshare · MIT · built by <a href="https://avishkarkedar.com" target="_blank" rel="noopener" className="anon-accent hover:underline">Avishkar Kedar</a>
           </p>
