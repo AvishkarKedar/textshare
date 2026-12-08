@@ -3,8 +3,8 @@
 Shared task list for **Avishkar (owner)** and **the agent (Super Z)**.
 Anything done gets moved to the bottom "Completed" section (or deleted) — never silently.
 
-**Last updated:** 2026-12-08 (CI fixed and verified green — @types/node restored; production deploy current)
-**Live state at last check:** `code.avishkarkedar.com` on the current deploy (tightened CSP + new `/api/status` shape confirmed live) · CI run #139 all 10 steps green · Worker relay healthy (`/health/stats` live) · `npm audit` 0 · browser E2E desktop + Pixel 7 clean
+**Last updated:** 2026-12-08 (mobile landing rhythm cleanup live; custom room codes + first-paint -25% live; CI green)
+**Live state at last check:** `code.avishkarkedar.com` on the current deploy (mobile rhythm + custom-code copy confirmed live in served HTML) · CI run for 74d0f43 all steps green · Worker relay healthy (`/health/stats` live) · custom-code availability check verified live ("MOBCHECK is free") · VLM review of mobile 412/375 + desktop 1280: PASS/SHIP
 
 ---
 
