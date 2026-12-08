@@ -12,7 +12,7 @@ anonshare ("textshare") is a live, end-to-end encrypted text and code sharing to
 - **Editor & sync engine**: CodeMirror 6 bound to a Yjs CRDT document (`yjs`, `y-codemirror.next`) for conflict-free concurrent editing, with `y-indexeddb` for local offline persistence.
 - **Relay**: a Cloudflare Worker (`textshare-sync`) that relays encrypted bytes between peers in a room over WebSockets. It performs no decryption and stores no plaintext.
 - **Presence**: `y-protocols/awareness` for cursors, names, colors, and typing indicators, propagated the same way as document updates.
-- **Admin dashboard** (optional, operator-only): a separate static site, deployed on its own subdomain (`admin.code.avishkark.in`), that talks directly to the relay's `/admin/*` API, gated by a single operator secret (`ADMIN_PASSWORD`). It is fully disabled unless that secret is set. See §8.
+- **Admin dashboard** (optional, operator-only): a separate static site, deployed on its own subdomain (`admincode.avishkarkedar.com`), that talks directly to the relay's `/admin/*` API, gated by a single operator secret (`ADMIN_PASSWORD`). It is fully disabled unless that secret is set. See §8.
 
 ## 3. Encryption model
 
